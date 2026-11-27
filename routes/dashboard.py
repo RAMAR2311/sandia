@@ -436,23 +436,44 @@ def index():
         ).scalar() or 0
 
         # Turno de caja abierto (para admin, cajero y auxiliares que cobran en el POS)
+        turno_caja_activo = None
         if current_user.rol in ("admin", "cajero", "auxiliar", "recepcion"):
             turno = db.session.execute(
                 select(TurnoCaja)
                 .where(TurnoCaja.usuario_id == current_user.id, TurnoCaja.estado.in_(("abierta", "abierto")))
                 .order_by(TurnoCaja.fecha_apertura.desc())
             ).scalars().first()
+            if not turno and current_user.rol in ("admin", "cajero"):
+                turno = db.session.execute(
+                    select(TurnoCaja)
+                    .where(TurnoCaja.estado.in_(("abierta", "abierto")))
+                    .order_by(TurnoCaja.fecha_apertura.desc())
+                ).scalars().first()
             if turno:
                 metricas["turno_abierto"] = True
                 metricas["turno_caja_actual"] = turno
+                turno_caja_activo = turno
 
-        # Ventas de hoy (para admin)
-        if current_user.rol == "admin":
+        # Ventas de hoy (para admin y cajeros)
+        metricas["ventas_turno_actual"] = Decimal("0.00")
+        metricas["ventas_turnos_cerrados_hoy"] = Decimal("0.00")
+        if current_user.rol in ("admin", "cajero"):
             ventas_hoy_val = db.session.execute(
                 select(func.coalesce(func.sum(Venta.total), Decimal("0.00")))
                 .where(Venta.fecha_venta >= inicio_dia, Venta.fecha_venta <= fin_dia, Venta.estado == "completada")
-            ).scalar()
-            metricas["ventas_hoy"] = ventas_hoy_val or Decimal("0.00")
+            ).scalar() or Decimal("0.00")
+            metricas["ventas_hoy"] = ventas_hoy_val
+
+            if turno_caja_activo:
+                ventas_turno_actual = db.session.execute(
+                    select(func.coalesce(func.sum(Venta.total), Decimal("0.00")))
+                    .where(Venta.turno_caja_id == turno_caja_activo.id, Venta.estado == "completada")
+                ).scalar() or Decimal("0.00")
+            else:
+                ventas_turno_actual = Decimal("0.00")
+
+            metricas["ventas_turno_actual"] = ventas_turno_actual
+            metricas["ventas_turnos_cerrados_hoy"] = max(Decimal("0.00"), ventas_hoy_val - ventas_turno_actual)
 
         # Alertas de stock crítico (para todo el equipo)
         productos_alerta = db.session.execute(

@@ -397,24 +397,33 @@
   </div>
 
   <!-- Ventas Hoy / Turno de Caja -->
-  {% if current_user.rol == 'admin' %}
+  {% if current_user.rol in ('admin', 'cajero') %}
   <div class="col-6 col-md-3">
-    <a href="{{ url_for('reportes.dashboard') }}" class="kpi-card-compact kpi-card-compact--ventas">
+    <div class="kpi-card-compact kpi-card-compact--ventas cursor-pointer" onclick="abrirModalVentasHoyGlobal()" title="Clic para auditar y ver el desglose detallado de ventas hoy" style="cursor: pointer;">
       <div class="kpi-icon-box-compact" style="background: linear-gradient(135deg, #15803d 0%, #22c55e 100%); box-shadow: 0 4px 10px rgba(22, 163, 74, 0.35);">
         <i class="bi bi-currency-dollar"></i>
       </div>
-      <div class="min-w-0">
-        <div class="kpi-value-compact" style="font-size: 1.18rem;">{{ metricas.ventas_hoy|cop }}</div>
-        <div class="kpi-label-compact d-flex align-items-center gap-1">
-          <span>Ventas hoy</span>
-          <span class="badge border" style="font-size: 0.6rem; padding: 1px 4px; background: #f0fdf4; border-color: #bbf7d0 !important; color: #16a34a;">Caja</span>
+      <div class="min-w-0 flex-grow-1">
+        <div class="d-flex align-items-baseline justify-content-between gap-1">
+          <div class="kpi-value-compact" style="font-size: 1.18rem;">{{ metricas.ventas_hoy|cop }}</div>
+          <span class="badge border" style="font-size: 0.62rem; padding: 1px 5px; background: #f0fdf4; border-color: #bbf7d0 !important; color: #16a34a;">Total Día</span>
+        </div>
+        <div class="kpi-label-compact d-flex align-items-center justify-content-between gap-1 mt-0.5">
+          <span class="text-truncate" style="font-size: 0.72rem; color: #475569;">
+            {% if metricas.turno_abierto %}
+              Turno actual: <strong class="text-success">{{ metricas.ventas_turno_actual|cop }}</strong>
+            {% else %}
+              <span class="text-muted">Cerrados hoy: {{ metricas.ventas_turnos_cerrados_hoy|cop }}</span>
+            {% endif %}
+          </span>
+          <span class="text-success small fw-bold text-nowrap d-none d-sm-inline" style="font-size: 0.68rem;"><i class="bi bi-eye"></i> Detalle</span>
         </div>
       </div>
-    </a>
+    </div>
   </div>
   {% else %}
   <div class="col-6 col-md-3">
-    <a href="{{ url_for('pos.caja_estado') if current_user.rol == 'cajero' else '#' }}" class="kpi-card-compact kpi-card-compact--ventas">
+    <a href="{{ url_for('pos.caja_estado') if current_user.rol in ('cajero', 'auxiliar') else '#' }}" class="kpi-card-compact kpi-card-compact--ventas">
       <div class="kpi-icon-box-compact {{ 'kpi-icon-box-compact--caja-abierta' if metricas.turno_abierto else 'kpi-icon-box-compact--caja-cerrada' }}">
         <i class="bi bi-cash-coin"></i>
       </div>

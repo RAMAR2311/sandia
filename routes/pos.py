@@ -44,9 +44,22 @@ def obtener_turno_activo(usuario_id: int) -> Optional[TurnoCaja]:
     """Devuelve el turno de caja abierto para el usuario o None si no hay ninguno."""
     return db.session.execute(
         select(TurnoCaja)
-        .filter_by(usuario_id=usuario_id, estado="abierta")
+        .filter(TurnoCaja.usuario_id == usuario_id, TurnoCaja.estado.in_(["abierta", "abierto"]))
         .order_by(TurnoCaja.id.desc())
     ).scalar_one_or_none()
+
+
+def obtener_cualquier_turno_activo() -> Optional[TurnoCaja]:
+    """Devuelve cualquier turno de caja abierto en la clínica (por cualquier usuario) o None.
+    
+    Permite evitar turnos concurrentes huérfanos y auditar/cerrar turnos pendientes.
+    """
+    return db.session.execute(
+        select(TurnoCaja)
+        .filter(TurnoCaja.estado.in_(["abierta", "abierto"]))
+        .options(selectinload(TurnoCaja.usuario))
+        .order_by(TurnoCaja.id.desc())
+    ).scalars().first()
 
 
 def generar_numero_factura() -> str:
@@ -165,6 +178,16 @@ def _limpiar_monto(val) -> str:
 @caja_required
 def caja_estado():
     turno_activo = obtener_turno_activo(current_user.id)
+    turno_de_otro_usuario = False
+
+    # Si el usuario actual no abrió el turno pero hay un turno activo en la clínica,
+    # permitir visualizarlo y gestionarlo/cerrarlo para evitar bloqueos
+    if not turno_activo:
+        turno_global = obtener_cualquier_turno_activo()
+        if turno_global:
+            turno_activo = turno_global
+            turno_de_otro_usuario = True
+
     form_apertura = AperturaCajaForm()
     form_cierre = CierreCajaForm()
     form_csrf = SoloCsrfForm()
@@ -215,6 +238,7 @@ def caja_estado():
     return render_template(
         "pos/caja_estado.html",
         turno_activo=turno_activo,
+        turno_de_otro_usuario=turno_de_otro_usuario,
         form_apertura=form_apertura,
         form_cierre=form_cierre,
         form_csrf=form_csrf,
@@ -227,9 +251,19 @@ def caja_estado():
 @login_required
 @caja_required
 def abrir_caja():
-    turno_activo = obtener_turno_activo(current_user.id)
-    if turno_activo:
-        flash("Ya tienes una caja abierta. No puedes abrir otra simultáneamente.", "warning")
+    # REGLA ESTRICTA: No se puede abrir una nueva caja si ya existe un turno activo en el sistema
+    turno_global = obtener_cualquier_turno_activo()
+    if turno_global:
+        nombre_cajero = (
+            turno_global.usuario.nombre
+            if turno_global.usuario
+            else f"Usuario #{turno_global.usuario_id}"
+        )
+        flash(
+            f"No se puede abrir una nueva caja: El Turno #{turno_global.id} (a cargo de {nombre_cajero}) sigue abierto. "
+            "Debe realizar el arqueo y cierre del turno actual antes de abrir uno nuevo.",
+            "warning",
+        )
         return redirect(url_for("pos.caja_estado"))
 
     datos_post = request.form.copy()
@@ -268,6 +302,9 @@ def abrir_caja():
 def editar_base_caja():
     """Permite corregir el monto de base inicial del turno de caja activo."""
     turno_activo = obtener_turno_activo(current_user.id)
+    if not turno_activo and current_user.rol in ("admin", "cajero", "veterinario"):
+        turno_activo = obtener_cualquier_turno_activo()
+
     if not turno_activo:
         flash("No hay ningún turno de caja abierto para modificar.", "warning")
         return redirect(url_for("pos.caja_estado"))
@@ -298,6 +335,9 @@ def editar_base_caja():
 @caja_required
 def cerrar_caja():
     turno_activo = obtener_turno_activo(current_user.id)
+    if not turno_activo and current_user.rol in ("admin", "cajero", "veterinario"):
+        turno_activo = obtener_cualquier_turno_activo()
+
     if not turno_activo:
         flash("No hay ningún turno de caja abierto para cerrar.", "warning")
         return redirect(url_for("pos.caja_estado"))
@@ -375,6 +415,8 @@ def terminal():
         return redirect(url_for("pos.caja_estado"))
 
     cita_spa_id = request.args.get("cita_spa_id", type=int)
+    mascota_id = request.args.get("mascota_id", type=int)
+    tutor_id = request.args.get("tutor_id", type=int)
     datos_precarga = None
 
     if cita_spa_id:
@@ -430,6 +472,28 @@ def terminal():
                 "item": items_servicio[0] if items_servicio else None,
                 "items": items_servicio,
             }
+    elif mascota_id or tutor_id:
+        mascota = db.session.get(Mascota, mascota_id) if mascota_id else None
+        tutor = db.session.get(Tutor, tutor_id) if tutor_id else (mascota.tutor if mascota else None)
+        tutor_data = None
+        if tutor:
+            mascotas_tutor = [
+                {"id": m.id, "nombre": m.nombre, "especie": m.especie, "emoji": m.especie_emoji}
+                for m in tutor.mascotas if m.activo and not m.fallecido
+            ]
+            tutor_data = {
+                "id": tutor.id,
+                "nombre": tutor.nombre_completo,
+                "documento": tutor.documento_texto or "Sin documento",
+                "telefono": tutor.telefono or tutor.whatsapp or "",
+                "mascotas": mascotas_tutor,
+            }
+        datos_precarga = {
+            "tutor": tutor_data,
+            "mascota_id": mascota.id if mascota else None,
+            "mascota_nombre": mascota.nombre if mascota else "",
+            "items": [],
+        }
 
     return render_template("pos/terminal.html", turno=turno_activo, datos_precarga=datos_precarga)
 
@@ -716,6 +780,10 @@ def procesar_venta():
                 cita = db.session.get(CitaSpa, int(cita_spa_id))
                 if cita:
                     cita.venta_id = venta.id
+                    if not venta.mascota_id and cita.mascota_id:
+                        venta.mascota_id = cita.mascota_id
+                    if not venta.tutor_id and cita.tutor_id:
+                        venta.tutor_id = cita.tutor_id
             except Exception as e:
                 current_app.logger.warning(f"No se pudo vincular cita spa {cita_spa_id}: {e}")
 

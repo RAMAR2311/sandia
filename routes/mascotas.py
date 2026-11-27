@@ -508,6 +508,9 @@ def detalle(mascota_id):
         .order_by(CitaSpa.fecha_hora.desc())
     ).scalars().all()
     tab_activa = request.args.get("tab", "historial")
+    from routes.historias import obtener_facturacion_paciente
+    datos_financieros = obtener_facturacion_paciente(mascota.id, mascota.tutor_id)
+
     return render_template(
         "mascotas/detalle.html",
         mascota=mascota,
@@ -515,6 +518,7 @@ def detalle(mascota_id):
         eventos=construir_linea_tiempo(mascota),
         datos_peso=datos_peso,
         fotos_spa=fotos_spa,
+        datos_financieros=datos_financieros,
         tab_activa=tab_activa,
         form_peso=RegistroPesoForm(fecha=hoy_bogota()),
         form_foto=FotoForm(),

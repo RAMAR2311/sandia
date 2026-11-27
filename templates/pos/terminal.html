@@ -65,18 +65,35 @@
   <!-- Columna Derecha: Carrito y Totales -->
   <div class="col-12 col-lg-5 d-none d-lg-block" id="columnaCarrito">
     {% if datos_precarga %}
-    <div class="alert alert-info py-2 px-3 mb-2 small d-flex align-items-center justify-content-between border-info-subtle shadow-sm rounded-3" role="alert">
-      <div class="d-flex align-items-center gap-2">
-        <span class="fs-4">✂️</span>
-        <div>
-          <strong class="d-block text-dark">Facturando Cita de Spa: {{ datos_precarga.mascota_nombre }}</strong>
-          <span class="text-secondary">Tutor y servicio precargados. La factura se vinculará de forma automática al cobrar.</span>
+      {% if datos_precarga.cita_spa_id %}
+      <div class="alert alert-info py-2 px-3 mb-2 small d-flex align-items-center justify-content-between border-info-subtle shadow-sm rounded-3" role="alert">
+        <div class="d-flex align-items-center gap-2">
+          <span class="fs-4">✂️</span>
+          <div>
+            <strong class="d-block text-dark">Facturando Cita de Spa: {{ datos_precarga.mascota_nombre }}</strong>
+            <span class="text-secondary">Tutor y servicio precargados. La factura se vinculará de forma automática al cobrar.</span>
+          </div>
         </div>
+        <a href="{{ url_for('spa.cita_detalle', id=datos_precarga.cita_spa_id) }}" class="btn btn-sm btn-outline-info text-nowrap ms-2" title="Volver a la cita">
+          <i class="bi bi-box-arrow-up-right me-1"></i>Ver Cita
+        </a>
       </div>
-      <a href="{{ url_for('spa.cita_detalle', id=datos_precarga.cita_spa_id) }}" class="btn btn-sm btn-outline-info text-nowrap ms-2" title="Volver a la cita">
-        <i class="bi bi-box-arrow-up-right me-1"></i>Ver Cita
-      </a>
-    </div>
+      {% else %}
+      <div class="alert alert-success py-2 px-3 mb-2 small d-flex align-items-center justify-content-between border-success-subtle shadow-sm rounded-3" role="alert">
+        <div class="d-flex align-items-center gap-2">
+          <span class="fs-4">🐾</span>
+          <div>
+            <strong class="d-block text-dark">Facturando a: {{ datos_precarga.mascota_nombre or (datos_precarga.tutor.nombre if datos_precarga.tutor else 'Paciente') }}</strong>
+            <span class="text-secondary">Tutor y paciente preseleccionados. Agrega los productos o servicios a facturar.</span>
+          </div>
+        </div>
+        {% if datos_precarga.mascota_id %}
+        <a href="{{ url_for('historias.ficha_medica', id=datos_precarga.mascota_id) }}" class="btn btn-sm btn-outline-success text-nowrap ms-2" title="Volver a la ficha médica">
+          <i class="bi bi-folder2-open me-1"></i>Ver Ficha
+        </a>
+        {% endif %}
+      </div>
+      {% endif %}
     {% endif %}
 
     <!-- Botón Volver al Catálogo (Visible sólo en móvil/tablet cuando está en carrito) -->

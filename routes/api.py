@@ -531,5 +531,193 @@ def reportes_dashboard_kpis():
     })
 
 
+@bp.route("/dashboard/ventas-hoy-detalle", methods=["GET"])
+@login_required
+def dashboard_ventas_hoy_detalle():
+    """Devuelve desglose peso a peso y auditoría completa de las ventas del día calendario."""
+    from datetime import datetime, time
+    from decimal import Decimal
+    from sqlalchemy.orm import selectinload
+    from models import Venta, PagoVenta, TurnoCaja, METODOS_PAGO
+    from utils import ZONA_BOGOTA, hoy_bogota
+
+    hoy = hoy_bogota()
+    inicio = datetime.combine(hoy, time.min, tzinfo=ZONA_BOGOTA)
+    fin = datetime.combine(hoy, time.max, tzinfo=ZONA_BOGOTA)
+
+    # Buscar turno de caja actualmente abierto (si existe)
+    turno_activo = db.session.execute(
+        select(TurnoCaja)
+        .where(TurnoCaja.estado.in_(["abierta", "abierto"]))
+        .options(selectinload(TurnoCaja.usuario))
+        .order_by(TurnoCaja.fecha_apertura.desc())
+    ).scalars().first()
+
+    # Consultar todas las ventas del día
+    ventas = db.session.execute(
+        select(Venta)
+        .where(Venta.fecha_venta >= inicio, Venta.fecha_venta <= fin)
+        .options(
+            selectinload(Venta.detalles),
+            selectinload(Venta.pagos),
+            selectinload(Venta.tutor),
+            selectinload(Venta.mascota),
+            selectinload(Venta.usuario),
+            selectinload(Venta.turno_caja).selectinload(TurnoCaja.usuario),
+        )
+        .order_by(Venta.fecha_venta.desc())
+    ).scalars().all()
+
+    total_ventas_hoy = Decimal("0.00")
+    total_anuladas_hoy = Decimal("0.00")
+    ventas_completadas_count = 0
+    ventas_anuladas_count = 0
+
+    ventas_turno_actual = Decimal("0.00")
+    ventas_turnos_cerrados = Decimal("0.00")
+    ventas_sin_turno = Decimal("0.00")
+
+    # Inicializar desglose por medio de pago con todas las claves oficiales
+    desglose_medios = {
+        "efectivo": {"nombre": "Efectivo", "monto": Decimal("0.00"), "icono": "bi-cash-stack", "color": "success"},
+        "nequi": {"nombre": "Nequi", "monto": Decimal("0.00"), "icono": "bi-phone", "color": "primary"},
+        "bancolombia": {"nombre": "Bancolombia / Llave", "monto": Decimal("0.00"), "icono": "bi-bank2", "color": "warning"},
+        "daviplata": {"nombre": "Daviplata", "monto": Decimal("0.00"), "icono": "bi-phone-fill", "color": "danger"},
+        "tarjeta_debito": {"nombre": "Tarjeta Débito", "monto": Decimal("0.00"), "icono": "bi-credit-card", "color": "info"},
+        "tarjeta_credito": {"nombre": "Tarjeta Crédito", "monto": Decimal("0.00"), "icono": "bi-credit-card-2-front", "color": "info"},
+        "transferencia": {"nombre": "Transferencia Bancaria", "monto": Decimal("0.00"), "icono": "bi-bank", "color": "secondary"},
+    }
+
+    desglose_medios_turno_activo = {k: Decimal("0.00") for k in desglose_medios}
+
+    transacciones = []
+
+    for v in ventas:
+        es_anulada = (v.estado == "anulada")
+        hora_str = (
+            v.fecha_venta.astimezone(ZONA_BOGOTA).strftime("%I:%M %p")
+            if hasattr(v.fecha_venta, "astimezone")
+            else (v.fecha_venta.strftime("%I:%M %p") if hasattr(v.fecha_venta, "strftime") else "")
+        )
+
+        items_lista = []
+        for d in v.detalles:
+            items_lista.append({
+                "descripcion": d.descripcion,
+                "cantidad": float(d.cantidad),
+                "precio_unitario": float(d.precio_unitario),
+                "total": float(d.total_linea),
+                "tipo": d.tipo_item,
+            })
+
+        pagos_lista = []
+        for p in v.pagos:
+            etiqueta = METODOS_PAGO.get(p.metodo_pago, p.metodo_pago.capitalize())
+            pagos_lista.append({
+                "metodo": p.metodo_pago,
+                "metodo_etiqueta": etiqueta,
+                "monto": float(p.monto),
+                "referencia": p.referencia_transaccion or "",
+            })
+            if not es_anulada:
+                if p.metodo_pago in desglose_medios:
+                    desglose_medios[p.metodo_pago]["monto"] += p.monto
+                else:
+                    desglose_medios[p.metodo_pago] = {
+                        "nombre": etiqueta,
+                        "monto": p.monto,
+                        "icono": "bi-wallet2",
+                        "color": "secondary",
+                    }
+                if turno_activo and v.turno_caja_id == turno_activo.id:
+                    desglose_medios_turno_activo[p.metodo_pago] = (
+                        desglose_medios_turno_activo.get(p.metodo_pago, Decimal("0.00")) + p.monto
+                    )
+
+        if es_anulada:
+            total_anuladas_hoy += v.total
+            ventas_anuladas_count += 1
+        else:
+            total_ventas_hoy += v.total
+            ventas_completadas_count += 1
+
+            if turno_activo and v.turno_caja_id == turno_activo.id:
+                ventas_turno_actual += v.total
+            elif v.turno_caja_id:
+                ventas_turnos_cerrados += v.total
+            else:
+                ventas_sin_turno += v.total
+
+        transacciones.append({
+            "id": v.id,
+            "numero_factura": v.numero_factura,
+            "hora": hora_str,
+            "fecha": v.fecha_venta.strftime("%d/%m/%Y") if hasattr(v.fecha_venta, "strftime") else "",
+            "turno_id": v.turno_caja_id,
+            "turno_abierto": bool(turno_activo and v.turno_caja_id == turno_activo.id),
+            "cajero": v.usuario.nombre if v.usuario else "Sistema",
+            "cliente": v.tutor.nombre_completo if v.tutor else "Cliente mostrador",
+            "tutor_id": v.tutor_id,
+            "mascota": v.mascota.nombre if v.mascota else None,
+            "mascota_id": v.mascota_id,
+            "items": items_lista,
+            "items_resumen": (
+                ", ".join([f"{int(it['cantidad']) if it['cantidad'] == int(it['cantidad']) else it['cantidad']}x {it['descripcion']}" for it in items_lista])
+                or "Sin ítems"
+            ),
+            "pagos": pagos_lista,
+            "pagos_resumen": (
+                " + ".join([f"{p['metodo_etiqueta']} (${int(p['monto']):,})".replace(",", ".") for p in pagos_lista])
+                or "Sin pagos"
+            ),
+            "total": float(v.total),
+            "estado": v.estado,
+            "estado_etiqueta": v.estado_etiqueta,
+            "ticket_url": url_for("pos.ticket_impresion", id=v.id),
+            "pdf_url": url_for("pos.venta_pdf", id=v.id),
+        })
+
+    turno_info = None
+    if turno_activo:
+        turno_info = {
+            "id": turno_activo.id,
+            "cajero": turno_activo.usuario.nombre if turno_activo.usuario else f"Usuario #{turno_activo.usuario_id}",
+            "monto_apertura": float(turno_activo.monto_apertura),
+            "fecha_apertura": (
+                turno_activo.fecha_apertura.astimezone(ZONA_BOGOTA).strftime("%I:%M %p")
+                if hasattr(turno_activo.fecha_apertura, "astimezone")
+                else (turno_activo.fecha_apertura.strftime("%I:%M %p") if hasattr(turno_activo.fecha_apertura, "strftime") else "")
+            ),
+            "ventas_total": float(ventas_turno_actual),
+            "efectivo_esperado_cajon": float(turno_activo.monto_apertura + desglose_medios_turno_activo.get("efectivo", Decimal("0.00"))),
+            "desglose_medios": {k: float(v) for k, v in desglose_medios_turno_activo.items()},
+        }
+
+    medios_resultado = [
+        {
+            "clave": k,
+            "nombre": v["nombre"],
+            "monto": float(v["monto"]),
+            "icono": v["icono"],
+            "color": v["color"],
+        }
+        for k, v in desglose_medios.items()
+    ]
+
+    return jsonify({
+        "fecha": hoy.strftime("%d/%m/%Y"),
+        "total_ventas_hoy": float(total_ventas_hoy),
+        "total_ventas_count": ventas_completadas_count,
+        "total_anuladas_hoy": float(total_anuladas_hoy),
+        "total_anuladas_count": ventas_anuladas_count,
+        "ventas_turno_actual": float(ventas_turno_actual),
+        "ventas_turnos_cerrados": float(ventas_turnos_cerrados),
+        "ventas_sin_turno": float(ventas_sin_turno),
+        "turno_activo": turno_info,
+        "medios_pago": medios_resultado,
+        "transacciones": transacciones,
+    })
+
+
 
 

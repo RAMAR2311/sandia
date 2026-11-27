@@ -59,6 +59,9 @@ from models import (
     Tutor,
     Usuario,
     VacunaMascota,
+    Venta,
+    PagoVenta,
+    DetalleVenta,
     db,
 )
 from utils import (
@@ -497,6 +500,75 @@ def _construir_eventos_generales(mascota, hospitalizaciones, cirugias, examenes,
     return eventos
 
 
+def obtener_facturacion_paciente(mascota_id: int, tutor_id: int | None = None) -> dict:
+    """Recupera el historial integral de facturación y cobros para una mascota y su tutor.
+    
+    Asegura visibilidad de todas las facturas pasadas y presentes emitidas para:
+    1. La mascota directamente (Venta.mascota_id == mascota_id).
+    2. El tutor propietario (Venta.tutor_id == tutor_id).
+    3. Servicios clínicos o de spa de la mascota vinculados a una factura (CitaSpa, ConsultaMedica, Hospitalizacion, Cirugia).
+    """
+    condiciones = [Venta.mascota_id == mascota_id]
+
+    sub_spa = select(CitaSpa.venta_id).where(CitaSpa.mascota_id == mascota_id, CitaSpa.venta_id.is_not(None))
+    sub_consulta = select(ConsultaMedica.venta_id).where(ConsultaMedica.mascota_id == mascota_id, ConsultaMedica.venta_id.is_not(None))
+    sub_hosp = select(Hospitalizacion.venta_id).where(Hospitalizacion.mascota_id == mascota_id, Hospitalizacion.venta_id.is_not(None))
+    sub_cirugia = select(Cirugia.venta_id).where(Cirugia.mascota_id == mascota_id, Cirugia.venta_id.is_not(None))
+
+    condiciones.extend([
+        Venta.id.in_(sub_spa),
+        Venta.id.in_(sub_consulta),
+        Venta.id.in_(sub_hosp),
+        Venta.id.in_(sub_cirugia),
+    ])
+
+    if tutor_id:
+        condiciones.append(Venta.tutor_id == tutor_id)
+
+    query = (
+        select(Venta)
+        .where(or_(*condiciones))
+        .options(
+            selectinload(Venta.detalles),
+            selectinload(Venta.pagos),
+            selectinload(Venta.tutor),
+            selectinload(Venta.mascota),
+            selectinload(Venta.usuario),
+            selectinload(Venta.turno_caja),
+        )
+        .order_by(Venta.fecha_venta.desc())
+    )
+
+    facturas = db.session.execute(query).scalars().all()
+
+    facturas_unicas = []
+    ids_vistos = set()
+    for f in facturas:
+        if f.id not in ids_vistos:
+            ids_vistos.add(f.id)
+            facturas_unicas.append(f)
+
+    total_facturado = Decimal("0.00")
+    total_pagado = Decimal("0.00")
+    saldo_pendiente = Decimal("0.00")
+
+    for f in facturas_unicas:
+        if f.estado != "anulada":
+            total_facturado += f.total
+            pagado_f = sum((p.monto for p in f.pagos), Decimal("0.00"))
+            total_pagado += pagado_f
+            if f.estado == "pendiente" or pagado_f < f.total:
+                saldo_pendiente += max(Decimal("0.00"), f.total - pagado_f)
+
+    return {
+        "facturas": facturas_unicas,
+        "total_facturado": total_facturado,
+        "total_pagado": total_pagado,
+        "saldo_pendiente": saldo_pendiente,
+        "total_facturas": len(facturas_unicas),
+    }
+
+
 @bp.route("/mascota/<int:mascota_id>", methods=["GET"])
 @login_required
 @clinico_required
@@ -606,6 +678,7 @@ def ficha_medica(mascota_id: int):
     ).scalars().all()
 
     tab_activa = request.args.get("tab", "general")
+    datos_financieros = obtener_facturacion_paciente(mascota.id, mascota.tutor_id)
 
     return render_template(
         "historias/ficha_medica.html",
@@ -619,6 +692,7 @@ def ficha_medica(mascota_id: int):
         eventos_generales=eventos_generales,
         fotos_spa=fotos_spa,
         veterinarios=veterinarios,
+        datos_financieros=datos_financieros,
         tab_activa=tab_activa,
         form_csrf=SoloCsrfForm(),
     )

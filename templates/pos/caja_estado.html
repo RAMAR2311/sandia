@@ -46,6 +46,20 @@
       </div>
 
       <div class="card-body p-4">
+        {% if turno_de_otro_usuario %}
+        <div class="alert alert-warning border-warning-subtle rounded-3 py-2 px-3 small d-flex align-items-center justify-content-between mb-3 shadow-xs">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-person-badge text-warning fs-5"></i>
+            <div>
+              <strong>Turno de colaborador: {{ turno_activo.usuario.nombre if turno_activo.usuario else 'Usuario' }}</strong>
+              <div class="text-secondary" style="font-size: 0.78rem;">
+                Este turno sigue abierto en la clínica. Para evitar descuadres, debe realizarse el cierre de este turno antes de poder abrir uno nuevo.
+              </div>
+            </div>
+          </div>
+        </div>
+        {% endif %}
+
         {# KPIs Rápidos de Apertura #}
         <div class="row g-3 mb-4">
           <div class="col-6">

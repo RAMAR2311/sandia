@@ -248,5 +248,127 @@
     </div>
   </div>
 </div>
+
+{# 5. Detalle Transaccional Completo del Periodo #}
+<div class="card border-0 shadow-sm rounded-4 bg-white overflow-hidden mb-4" style="border: 1.5px solid #E2E8F0 !important;">
+  <div class="card-header bg-white py-3 px-4 border-bottom d-flex align-items-center justify-content-between flex-wrap gap-2">
+    <div>
+      <h5 class="fw-bold text-dark mb-0 d-flex align-items-center gap-2" style="font-family: var(--fuente-marca);">
+        <i class="bi bi-receipt text-success"></i>
+        <span>Detalle de Transacciones y Facturas del Periodo</span>
+        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill font-monospace">
+          {{ ventas_periodo|length }}
+        </span>
+      </h5>
+      <p class="text-secondary small mb-0 mt-0.5">
+        Auditoría ticket por ticket de las ventas facturadas en el rango seleccionado
+      </p>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      <a href="{{ url_for('reportes.ventas', periodo=periodo, fecha_inicio=fecha_inicio, fecha_fin=fecha_fin) }}" class="btn btn-sm btn-sandia-rosa rounded-pill px-3 shadow-xs">
+        <i class="bi bi-table me-1"></i>Ver en Tabla Avanzada
+      </a>
+    </div>
+  </div>
+
+  {% if ventas_periodo %}
+  <div class="table-responsive">
+    <table class="table table-hover table-sm align-middle mb-0">
+      <thead class="table-light" style="font-size: 0.76rem;">
+        <tr>
+          <th class="ps-4 py-2.5">Fecha y Hora</th>
+          <th># Factura</th>
+          <th>Turno</th>
+          <th>Cajero</th>
+          <th>Cliente / Tutor</th>
+          <th>Paciente / Mascota</th>
+          <th>Ítems Facturados</th>
+          <th>Medios de Pago</th>
+          <th class="text-end">Total</th>
+          <th class="text-center pe-4">Comprobante</th>
+        </tr>
+      </thead>
+      <tbody style="font-size: 0.82rem;">
+        {% for v in ventas_periodo %}
+        <tr>
+          <td class="ps-4 text-secondary text-nowrap font-monospace small">
+            {{ v.fecha_venta|fecha_hora }}
+          </td>
+          <td>
+            <span class="fw-bold font-monospace text-dark">{{ v.numero_factura }}</span>
+          </td>
+          <td>
+            {% if v.turno_caja %}
+              <span class="badge bg-light text-secondary border rounded-pill">#{{ v.turno_caja_id }}</span>
+            {% else %}
+              <span class="text-muted small">N/A</span>
+            {% endif %}
+          </td>
+          <td>
+            <span class="text-dark small">{{ v.usuario.nombre if v.usuario else 'Sistema' }}</span>
+          </td>
+          <td>
+            <span class="fw-semibold text-dark">{{ v.tutor.nombre_completo if v.tutor else 'Cliente mostrador' }}</span>
+          </td>
+          <td>
+            {% if v.mascota %}
+              <span class="badge bg-light text-dark border rounded-pill">
+                {{ v.mascota.especie_emoji or '🐾' }} {{ v.mascota.nombre }}
+              </span>
+            {% else %}
+              <span class="text-muted small">-</span>
+            {% endif %}
+          </td>
+          <td>
+            <div class="d-flex flex-column gap-1 py-1" style="max-width: 280px;">
+              {% for det in v.detalles %}
+              <div class="d-flex align-items-center justify-content-between gap-2" style="font-size: 0.78rem;">
+                <span class="text-dark text-truncate">
+                  <span class="badge bg-secondary-subtle text-secondary rounded-pill font-monospace" style="font-size: 0.65rem;">
+                    {{ det.cantidad|int if det.cantidad == det.cantidad|int else det.cantidad }}x
+                  </span>
+                  {{ det.descripcion }}
+                </span>
+                <span class="text-muted font-monospace small">{{ det.total_linea|cop }}</span>
+              </div>
+              {% else %}
+              <span class="text-muted small">Sin ítems</span>
+              {% endfor %}
+            </div>
+          </td>
+          <td>
+            <div class="d-flex flex-column gap-1">
+              {% for p in v.pagos %}
+              <span class="badge bg-light text-dark border font-monospace text-start" style="font-size: 0.72rem;">
+                {{ p.metodo_etiqueta }}: {{ p.monto|cop }}
+              </span>
+              {% else %}
+              <span class="text-muted small">Sin pagos</span>
+              {% endfor %}
+            </div>
+          </td>
+          <td class="text-end fw-bold font-monospace text-dark fs-6">
+            {{ v.total|cop }}
+          </td>
+          <td class="text-center pe-4 text-nowrap">
+            <a href="{{ url_for('pos.ticket_impresion', id=v.id) }}" target="_blank" class="btn btn-xs btn-outline-secondary rounded-pill px-2 py-1" title="Ver ticket térmico">
+              <i class="bi bi-receipt"></i>
+            </a>
+            <a href="{{ url_for('pos.venta_pdf', id=v.id) }}" target="_blank" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-1 ms-1" title="Descargar comprobante en PDF">
+              <i class="bi bi-file-earmark-pdf"></i>
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="text-center py-5 text-muted">
+    <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
+    <div class="fw-semibold">No hay ventas registradas en este periodo.</div>
+  </div>
+  {% endif %}
+</div>
 {% endblock %}
 

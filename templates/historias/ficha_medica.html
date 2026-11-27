@@ -349,6 +349,16 @@
               <span class="ficha-tab-badge">{{ fotos_spa|length }}</span>
             </button>
           </li>
+          <li class="nav-item" role="presentation">
+            <button class="ficha-tab-btn {% if tab_activa == 'facturas' %}active{% endif %}" id="facturas-tab" data-bs-toggle="tab" data-bs-target="#facturas" type="button" role="tab">
+              <i class="bi bi-receipt text-success"></i>
+              <span>Facturas / Pagos</span>
+              <span class="ficha-tab-badge bg-success text-white">{{ datos_financieros.total_facturas if datos_financieros else 0 }}</span>
+              {% if datos_financieros and datos_financieros.saldo_pendiente > 0 %}
+                <span class="badge bg-warning text-dark ms-1" style="font-size: 0.62rem; padding: 2px 4px;">Pendiente</span>
+              {% endif %}
+            </button>
+          </li>
         </ul>
       </div>
 
@@ -1848,6 +1858,190 @@
                     </div>
                   </div>
                 {% endfor %}
+              </div>
+            {% endif %}
+          </div>
+
+          <!-- Pestaña 10: Facturas y Pagos -->
+          <div class="tab-pane fade {% if tab_activa == 'facturas' %}show active{% endif %}" id="facturas" role="tabpanel">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+              <div>
+                <h5 class="fw-bold mb-0 text-dark d-flex align-items-center gap-2">
+                  <i class="bi bi-receipt text-success"></i>
+                  <span>Historial de Facturación & Cobros</span>
+                  <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill font-monospace">
+                    {{ datos_financieros.total_facturas if datos_financieros else 0 }}
+                  </span>
+                </h5>
+                <p class="text-muted small mb-0 mt-1">
+                  Facturas, tickets POS y medios de pago vinculados a {{ mascota.nombre }}{% if mascota.tutor %} y {{ mascota.tutor.nombre_completo }}{% endif %}.
+                </p>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <a href="{{ url_for('pos.terminal', mascota_id=mascota.id, tutor_id=mascota.tutor_id) }}" class="btn btn-sm btn-sandia-verde rounded-pill px-3 shadow-xs fw-bold">
+                  <i class="bi bi-cart-plus-fill me-1"></i>+ Facturar a este paciente
+                </a>
+              </div>
+            </div>
+
+            {# Tarjetas Resumen Financiero #}
+            <div class="row g-3 mb-4">
+              <div class="col-12 col-md-4">
+                <div class="p-3 rounded-4 bg-white border shadow-2xs h-100" style="border-top: 3px solid #10B981 !important;">
+                  <span class="text-secondary small fw-bold text-uppercase" style="font-size: 0.72rem;">
+                    <i class="bi bi-cash-stack text-success me-1"></i> Total Facturado
+                  </span>
+                  <div class="h4 fw-bold text-success font-monospace my-1">
+                    {{ (datos_financieros.total_facturado if datos_financieros else 0)|cop }}
+                  </div>
+                  <div class="small text-muted" style="font-size: 0.75rem;">
+                    Suma total de servicios y compras
+                  </div>
+                </div>
+              </div>
+
+              <div class="col-12 col-md-4">
+                <div class="p-3 rounded-4 bg-white border shadow-2xs h-100" style="border-top: 3px solid #3B82F6 !important;">
+                  <span class="text-secondary small fw-bold text-uppercase" style="font-size: 0.72rem;">
+                    <i class="bi bi-check2-circle text-primary me-1"></i> Total Recaudado / Pagado
+                  </span>
+                  <div class="h4 fw-bold text-primary font-monospace my-1">
+                    {{ (datos_financieros.total_pagado if datos_financieros else 0)|cop }}
+                  </div>
+                  <div class="small text-muted" style="font-size: 0.75rem;">
+                    Ingresos confirmados en caja
+                  </div>
+                </div>
+              </div>
+
+              <div class="col-12 col-md-4">
+                <div class="p-3 rounded-4 bg-white border shadow-2xs h-100" style="border-top: 3px solid {% if datos_financieros and datos_financieros.saldo_pendiente > 0 %}#F59E0B{% else %}#E2E8F0{% endif %} !important;">
+                  <span class="text-secondary small fw-bold text-uppercase" style="font-size: 0.72rem;">
+                    <i class="bi bi-hourglass-split {% if datos_financieros and datos_financieros.saldo_pendiente > 0 %}text-warning{% else %}text-muted{% endif %} me-1"></i> Saldo Pendiente
+                  </span>
+                  <div class="h4 fw-bold {% if datos_financieros and datos_financieros.saldo_pendiente > 0 %}text-warning-emphasis{% else %}text-muted{% endif %} font-monospace my-1">
+                    {{ (datos_financieros.saldo_pendiente if datos_financieros else 0)|cop }}
+                  </div>
+                  <div class="small text-muted" style="font-size: 0.75rem;">
+                    {% if datos_financieros and datos_financieros.saldo_pendiente > 0 %}
+                      <span class="badge bg-warning-subtle text-warning-emphasis rounded-pill">Requiere cobro</span>
+                    {% else %}
+                      Al día sin saldos pendientes
+                    {% endif %}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {# Tabla Detallada de Facturas #}
+            {% if datos_financieros and datos_financieros.facturas %}
+              <div class="card border rounded-4 overflow-hidden shadow-2xs">
+                <div class="table-responsive">
+                  <table class="table table-hover table-sm align-middle mb-0">
+                    <thead class="table-light" style="font-size: 0.76rem;">
+                      <tr>
+                        <th class="ps-3 py-2.5">Fecha y Hora</th>
+                        <th># Factura</th>
+                        <th>Paciente / Mascota</th>
+                        <th>Detalle de Productos & Servicios Cobrados</th>
+                        <th>Medio de Pago</th>
+                        <th>Estado</th>
+                        <th class="text-end">Total</th>
+                        <th class="text-center pe-3">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody style="font-size: 0.82rem;">
+                      {% for f in datos_financieros.facturas %}
+                      <tr class="{% if f.estado == 'anulada' %}opacity-50 text-decoration-line-through{% endif %}">
+                        <td class="ps-3 text-secondary text-nowrap font-monospace small">
+                          {{ f.fecha_venta|fecha_hora }}
+                        </td>
+                        <td>
+                          <span class="fw-bold font-monospace text-dark">{{ f.numero_factura }}</span>
+                          {% if f.turno_caja %}
+                            <span class="badge bg-light text-secondary border rounded-pill d-block mt-0.5" style="font-size: 0.65rem; width: fit-content;">
+                              Turno #{{ f.turno_caja_id }}
+                            </span>
+                          {% endif %}
+                        </td>
+                        <td>
+                          {% if f.mascota %}
+                            <span class="badge bg-light text-dark border rounded-pill">
+                              {{ f.mascota.especie_emoji or '🐾' }} {{ f.mascota.nombre }}
+                            </span>
+                          {% else %}
+                            <span class="text-muted small">General / Tutor</span>
+                          {% endif %}
+                        </td>
+                        <td>
+                          <div class="d-flex flex-column gap-1 py-1">
+                            {% for det in f.detalles %}
+                            <div class="d-flex align-items-center justify-content-between gap-2" style="font-size: 0.8rem;">
+                              <span class="text-dark">
+                                <span class="badge bg-secondary-subtle text-secondary rounded-pill font-monospace" style="font-size: 0.68rem;">
+                                  {{ det.cantidad|int if det.cantidad == det.cantidad|int else det.cantidad }}x
+                                </span>
+                                {{ det.descripcion }}
+                              </span>
+                              <span class="text-muted font-monospace small">{{ det.total_linea|cop }}</span>
+                            </div>
+                            {% else %}
+                            <span class="text-muted small">Sin ítems detallados</span>
+                            {% endfor %}
+                          </div>
+                        </td>
+                        <td>
+                          <div class="d-flex flex-column gap-1">
+                            {% for p in f.pagos %}
+                            <span class="badge bg-light text-dark border font-monospace text-start" style="font-size: 0.72rem;">
+                              {{ p.metodo_etiqueta }}: {{ p.monto|cop }}
+                            </span>
+                            {% else %}
+                            <span class="text-muted small">Sin pagos</span>
+                            {% endfor %}
+                          </div>
+                        </td>
+                        <td>
+                          {% if f.estado == 'completada' %}
+                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill">Pagada</span>
+                          {% elif f.estado == 'pendiente' %}
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill">Pendiente</span>
+                          {% elif f.estado == 'anulada' %}
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill">Anulada</span>
+                          {% else %}
+                            <span class="badge bg-secondary-subtle text-secondary border rounded-pill">{{ f.estado }}</span>
+                          {% endif %}
+                        </td>
+                        <td class="text-end fw-bold font-monospace text-dark fs-6">
+                          {{ f.total|cop }}
+                        </td>
+                        <td class="text-center pe-3 text-nowrap">
+                          <a href="{{ url_for('pos.ticket_impresion', id=f.id) }}" target="_blank" class="btn btn-xs btn-outline-secondary rounded-pill px-2 py-1" title="Ver e imprimir ticket térmico">
+                            <i class="bi bi-receipt"></i>
+                          </a>
+                          <a href="{{ url_for('pos.venta_pdf', id=f.id) }}" target="_blank" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-1 ms-1" title="Descargar comprobante en PDF">
+                            <i class="bi bi-file-earmark-pdf"></i>
+                          </a>
+                          {% if f.enlace_whatsapp %}
+                          <a href="{{ f.enlace_whatsapp }}" target="_blank" class="btn btn-xs btn-outline-success rounded-pill px-2 py-1 ms-1" title="Enviar comprobante por WhatsApp">
+                            <i class="bi bi-whatsapp"></i>
+                          </a>
+                          {% endif %}
+                        </td>
+                      </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            {% else %}
+              <div class="text-center py-5 bg-light rounded-4 border border-dashed">
+                <i class="bi bi-receipt text-secondary fs-1 d-block mb-2 opacity-50"></i>
+                <h6 class="fw-bold text-dark">No hay facturas registradas</h6>
+                <p class="text-secondary small mb-3">Aún no se han emitido facturas o ventas en POS para este paciente o tutor.</p>
+                <a href="{{ url_for('pos.terminal', mascota_id=mascota.id, tutor_id=mascota.tutor_id) }}" class="btn btn-sm btn-sandia-verde rounded-pill px-4 fw-bold shadow-xs">
+                  <i class="bi bi-cart-plus me-1"></i>Crear primera factura en POS
+                </a>
               </div>
             {% endif %}
           </div>

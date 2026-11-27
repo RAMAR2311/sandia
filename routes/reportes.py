@@ -110,7 +110,25 @@ def dashboard():
         .where(Venta.estado == "completada", Venta.fecha_venta >= inicio_dt, Venta.fecha_venta <= fin_dt)
         .group_by(PagoVenta.metodo_pago)
     )
-    pagos_por_metodo = {fil[0]: fil[1] for fil in db.session.execute(pagos_q).all()}
+    metodos_base = ["efectivo", "nequi", "bancolombia", "daviplata", "tarjeta_debito", "tarjeta_credito", "transferencia"]
+    pagos_por_metodo = {m: Decimal("0.00") for m in metodos_base}
+    for fil in db.session.execute(pagos_q).all():
+        pagos_por_metodo[fil[0]] = fil[1]
+
+    # 2.1 Detalle de Ventas del Periodo (para auditoría directa en el tablero)
+    ventas_periodo = db.session.execute(
+        select(Venta)
+        .where(Venta.estado == "completada", Venta.fecha_venta >= inicio_dt, Venta.fecha_venta <= fin_dt)
+        .options(
+            selectinload(Venta.detalles),
+            selectinload(Venta.pagos),
+            selectinload(Venta.tutor),
+            selectinload(Venta.mascota),
+            selectinload(Venta.usuario),
+            selectinload(Venta.turno_caja),
+        )
+        .order_by(Venta.fecha_venta.desc())
+    ).scalars().all()
 
     # 3. Servicios de Grooming / Citas de Spa
     citas_spa_q = select(func.count(CitaSpa.id)).where(
@@ -139,6 +157,7 @@ def dashboard():
         total_ventas=total_ventas,
         num_ventas=num_ventas,
         pagos_por_metodo=pagos_por_metodo,
+        ventas_periodo=ventas_periodo,
         citas_spa_total=citas_spa_total,
         consultas_total=consultas_total,
         valoracion_inventario=valoracion_inventario,
