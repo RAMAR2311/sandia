@@ -15,6 +15,7 @@ from models import (
     CitaSpa,
     ControlMedico,
     DesparasitacionMascota,
+    ExamenLaboratorio,
     Mascota,
     Producto,
     TurnoCaja,
@@ -339,6 +340,36 @@ def controles_por_vencer(limite_dias: int = 2, tope: int = 20):
         return []
 
 
+def examenes_por_vencer(limite_dias: int = 2, tope: int = 20):
+    """Exámenes de control/laboratorio programados cuya fecha está vencida o programada para los próximos ``limite_dias`` días."""
+    try:
+        limite_superior = datetime.combine(hoy_bogota() + timedelta(days=limite_dias), time.max, tzinfo=ZONA_BOGOTA)
+        limite_inferior = datetime.combine(hoy_bogota() - timedelta(days=15), time.min, tzinfo=ZONA_BOGOTA)
+
+        consulta = (
+            select(ExamenLaboratorio)
+            .join(Mascota, ExamenLaboratorio.mascota_id == Mascota.id)
+            .options(
+                selectinload(ExamenLaboratorio.mascota).selectinload(Mascota.tutor),
+                selectinload(ExamenLaboratorio.solicitado_por),
+            )
+            .where(
+                Mascota.activo.is_(True),
+                Mascota.fallecido.is_(False),
+                ExamenLaboratorio.estado == "solicitado",
+                ExamenLaboratorio.fecha_programada.is_not(None),
+                ExamenLaboratorio.fecha_programada >= limite_inferior,
+                ExamenLaboratorio.fecha_programada <= limite_superior,
+            )
+            .order_by(ExamenLaboratorio.fecha_programada.asc())
+            .limit(tope)
+        )
+        return db.session.execute(consulta).scalars().all()
+    except Exception:
+        db.session.rollback()
+        return []
+
+
 def obtener_mascotas_pendientes_recogida():
     """Obtiene citas de spa listas para entrega y calcula tiempo transcurrido y nivel de urgencia."""
     try:
@@ -411,6 +442,7 @@ def index():
     vacunas_pendientes = vacunas_por_vencer()
     desparasitaciones_pendientes = desparasitaciones_por_vencer()
     controles_pendientes = controles_por_vencer(limite_dias=2)
+    examenes_pendientes = examenes_por_vencer(limite_dias=2)
 
     mascotas_recogida = obtener_mascotas_pendientes_recogida()
     form_csrf = SoloCsrfForm()
@@ -538,6 +570,7 @@ def index():
         vacunas_pendientes=vacunas_pendientes,
         desparasitaciones_pendientes=desparasitaciones_pendientes,
         controles_pendientes=controles_pendientes,
+        examenes_pendientes=examenes_pendientes,
         mascotas_recogida=mascotas_recogida,
         citas_spa_hoy=citas_spa_hoy,
         citas_medicas_hoy=citas_medicas_hoy,

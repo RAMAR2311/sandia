@@ -177,6 +177,9 @@ def create_app(config_override: dict | None = None) -> Flask:
         try:
             from sqlalchemy import text
             db.session.execute(text("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permisos_json TEXT DEFAULT '{}'"))
+            db.session.execute(text("ALTER TABLE consultas_medicas ADD COLUMN IF NOT EXISTS receta_items_json TEXT"))
+            db.session.execute(text("ALTER TABLE examenes_laboratorio ADD COLUMN IF NOT EXISTS fecha_programada TIMESTAMP WITH TIME ZONE"))
+            db.session.execute(text("ALTER TABLE examenes_laboratorio ADD COLUMN IF NOT EXISTS observaciones TEXT"))
             db.session.commit()
         except Exception:
             db.session.rollback()

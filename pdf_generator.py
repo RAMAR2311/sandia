@@ -129,6 +129,20 @@ def _obtener_foto_spa_flowable(nombre: str, width=50 * mm, height=45 * mm):
     return None
 
 
+def _a_romano(num: int) -> str:
+    """Convierte un número entero a notación romana (I, II, III...)."""
+    val = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+    syb = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
+    roman_num = ""
+    i = 0
+    while num > 0 and i < len(val):
+        for _ in range(num // val[i]):
+            roman_num += syb[i]
+            num -= val[i]
+        i += 1
+    return roman_num or str(num)
+
+
 def _formatear_medicamentos_html(texto: str) -> str:
     """Convierte texto de medicamentos o fórmulas en HTML estilizado para párrafos de ReportLab."""
     if not texto:
@@ -146,6 +160,37 @@ def _formatear_medicamentos_html(texto: str) -> str:
         else:
             html_out.append(f"&nbsp;&nbsp;<font color='#475569' size=8.5>{l}</font>")
     return "<br/>".join(html_out)
+
+
+def _formatear_receta_completa_html(consulta) -> str:
+    """Formatea la lista de medicamentos de una consulta con numeración romana (I, II, III),
+    nombre en negrita (#1F2937), etiqueta USO: en rojo (#BE123C) y espaciado vertical limpio."""
+    from xml.sax.saxutils import escape
+    bloques_items = []
+    items = getattr(consulta, "items_receta", [])
+    if items:
+        for idx, it in enumerate(items):
+            med = (it.get("medicamento") or "").strip()
+            uso = (it.get("uso") or "").strip()
+            if not med and not uso:
+                continue
+            num = _a_romano(idx + 1)
+            med_esc = escape(med)
+            if uso:
+                uso_esc = escape(uso)
+                bloques_items.append(
+                    f"<b><font color='#1F2937' size=9.5>{num}. {med_esc}</font></b><br/>"
+                    f"&nbsp;&nbsp;&nbsp;&nbsp;<font color='#BE123C' size=8.5><b>USO:</b></font> <font color='#334155' size=8.5>{uso_esc}</font>"
+                )
+            else:
+                bloques_items.append(f"<b><font color='#1F2937' size=9.5>{num}. {med_esc}</font></b>")
+
+    if bloques_items:
+        return "<br/><br/>".join(bloques_items)
+
+    # Fallback a texto plano para fórmulas antiguas
+    texto_plano = getattr(consulta, "receta_medica", None) or getattr(consulta, "plan_tratamiento", None) or "Sin medicamentos prescritos."
+    return _formatear_medicamentos_html(texto_plano)
 
 
 def _crear_bloque_firma_medica(vet, clinica, estilos, ancho_bloque=75 * mm):
@@ -547,14 +592,14 @@ def generar_pdf_consulta(consulta, db_session=None) -> io.BytesIO:
     historia.append(Spacer(1, 6))
 
     # Receta Médica formal si existe
-    if consulta.receta_medica:
-        receta_txt = consulta.receta_medica.replace("\n", "<br/>")
+    if consulta.receta_medica or getattr(consulta, "receta_items_json", None):
+        receta_html = _formatear_receta_completa_html(consulta)
         receta_data = [
             [
                 Paragraph("<b><font color='#E53935' size=11>Rx</font> FÓRMULA MÉDICA & PRESCRIPCIÓN AL TUTOR</b>", estilos['TextoNegrita'])
             ],
             [
-                Paragraph(receta_txt, estilos['TextoReceta'])
+                Paragraph(receta_html, estilos['TextoReceta'])
             ]
         ]
         t_receta = Table(receta_data, colWidths=[188 * mm])
@@ -831,23 +876,40 @@ def generar_pdf_receta(consulta, db_session=None) -> io.BytesIO:
     historia.append(Spacer(1, 12))
 
     # 3. Prescripción Rx
-    receta_txt = (consulta.receta_medica or consulta.plan_tratamiento or "Sin medicamentos prescritos.").replace("\n", "<br/>")
+    receta_html = _formatear_receta_completa_html(consulta)
+    recom = getattr(consulta, "recomendaciones_receta", "") or (consulta.observaciones or "").strip()
+    from xml.sax.saxutils import escape
+
     receta_data = [
         [
-            Paragraph("<b><font color='#E53935' size=14>Rx</font> MEDICAMENTOS, DOSIS & INSTRUCCIONES DE USO</b>", estilos['TextoNegrita'])
+            Paragraph("<b><font color='#E53935' size=13>Rx</font> MEDICAMENTOS, DOSIS & INSTRUCCIONES DE USO</b>", estilos['TextoNegrita'])
         ],
         [
-            Paragraph(receta_txt, estilos['TextoReceta'])
+            Paragraph(receta_html, estilos['TextoReceta'])
         ]
     ]
-    t_receta = Table(receta_data, colWidths=[184 * mm])
-    t_receta.setStyle(TableStyle([
+
+    t_estilos = [
         ('BACKGROUND', (0,0), (-1,0), colors.HexColor("#FEE2E2")),
         ('BACKGROUND', (0,1), (-1,1), colors.HexColor("#FFFFFF")),
         ('BOX', (0,0), (-1,-1), 1.5, COLOR_PRIMARIO),
         ('INNERGRID', (0,0), (-1,-1), 0.5, colors.HexColor("#FECACA")),
         ('PADDING', (0,0), (-1,-1), 8),
-    ]))
+    ]
+
+    if recom:
+        recom_esc = escape(recom).replace("\n", "<br/>")
+        p_recom = Paragraph(
+            f"<font color='#64748B' size=8><b>RECOMENDACIONES & OBSERVACIONES GENERALES:</b></font><br/>"
+            f"<font color='#334155' size=8.5>{recom_esc}</font>",
+            estilos['TextoNormal']
+        )
+        receta_data.append([p_recom])
+        t_estilos.append(('BACKGROUND', (0, 2), (-1, 2), colors.HexColor("#F8FAFC")))
+        t_estilos.append(('LINEABOVE', (0, 2), (-1, 2), 0.75, colors.HexColor("#E2E8F0")))
+
+    t_receta = Table(receta_data, colWidths=[184 * mm])
+    t_receta.setStyle(TableStyle(t_estilos))
     historia.append(t_receta)
     historia.append(Spacer(1, 10))
 

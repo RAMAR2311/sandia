@@ -472,18 +472,44 @@
             {% endfor %}
           </div>
 
-          <!-- Receta Médica / Prescripción -->
+          <!-- Receta Médica / Prescripción Estructurada -->
           <div class="prescription-paper mb-4 shadow-sm">
-            <div class="d-flex align-items-center justify-content-between mb-2 pb-2 border-bottom">
+            <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
               <div class="d-flex align-items-center gap-2">
-                <span class="fs-4 fw-bold text-primary font-monospace">Rx</span>
-                <span class="fw-bold text-dark">Fórmula Médica / Prescripción al Tutor</span>
+                <span class="fs-4 fw-bold text-danger font-monospace">Rx</span>
+                <div>
+                  <span class="fw-bold text-dark fs-6">Fórmula Médica / Prescripción al Tutor</span>
+                  <small class="text-muted d-block" style="font-size: 0.75rem;">Agrega cada medicamento con su indicación de uso clara para el PDF oficial y WhatsApp</small>
+                </div>
               </div>
               <span class="badge bg-light text-muted border">Opcional</span>
             </div>
-            {{ form.receta_medica(class="form-control font-monospace border-0 bg-transparent p-0", rows="4", placeholder="1. Medicamento / Principio Activo - Dosis exacta - Vía - Frecuencia - Duración&#10;2. Recomendaciones de administración...") }}
+
+            <!-- Contenedor dinámico de medicamentos -->
+            <div id="contenedorMedicamentos" class="d-flex flex-column gap-3 mb-3">
+              <!-- Filas inyectadas por JS -->
+            </div>
+
+            <div class="mb-3">
+              <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-bold shadow-2xs" id="btnAgregarMedicamento">
+                <i class="bi bi-plus-circle me-1"></i> + Agregar medicamento
+              </button>
+            </div>
+
+            <!-- Recomendaciones / Observaciones Generales de la Fórmula -->
+            <div class="pt-3 border-top">
+              <label for="recomendaciones_receta" class="form-label small fw-bold text-dark mb-1">
+                <i class="bi bi-info-circle text-secondary me-1"></i>Recomendaciones / Observaciones Generales de la Fórmula (Opcional):
+              </label>
+              <textarea class="form-control rounded-3 bg-white" id="recomendaciones_receta" name="recomendaciones_receta" rows="2" placeholder="Ej. Dieta blanda por 48 horas, uso obligatorio de collar isabelino, signos de alarma o notas de control...">{{ consulta.recomendaciones_receta if consulta else '' }}</textarea>
+            </div>
+
+            <!-- Campos ocultos sincronizados para backend -->
+            {{ form.receta_medica(id="receta_medica_hidden", style="display: none;") }}
+            <input type="hidden" name="receta_items_json" id="receta_items_json_hidden" value="">
+
             <small class="text-muted d-block mt-2" style="font-size: 0.75rem;">
-              <i class="bi bi-info-circle me-1"></i>Este contenido se podrá enviar por WhatsApp o imprimir para el tutor.
+              <i class="bi bi-shield-check text-success me-1"></i>En el PDF oficial, cada medicamento se listará con numeración romana (I, II, III...) y la etiqueta <strong class="text-danger">USO:</strong> resaltará en rojo.
             </small>
           </div>
 
@@ -541,6 +567,58 @@
                 <i class="bi bi-whatsapp text-success fs-5"></i>
                 <div class="small text-dark">
                   <strong>Envío automático a WhatsApp:</strong> Al guardar la consulta, el control quedará agendado y podrás enviar inmediatamente al tutor el recordatorio oficial con enlaces para sincronizar en su <strong>Google Calendar</strong> y <strong>iPhone / Apple (.ics)</strong>.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Agendamiento de Exámenes de Control / Laboratorio -->
+          <div class="card border-0 rounded-4 p-3.5 mt-4 shadow-sm" style="background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%); border: 1.5px solid #c4b5fd !important;">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2 pb-2 border-bottom" style="border-color: #c4b5fd !important;">
+              <div class="d-flex align-items-center gap-2">
+                <span class="fs-4">🔬</span>
+                <div>
+                  <label class="form-check-label fw-bold text-dark mb-0 fs-6" for="switchAgendarExamenes" style="cursor: pointer;">
+                    Agendar Examen(es) de Control / Laboratorio
+                  </label>
+                  <small class="text-secondary d-block" style="font-size: 0.76rem;">Programa uno o varios exámenes (ej. a 20 y 40 días) con recordatorio automático de WhatsApp y sincronización en Agenda</small>
+                </div>
+              </div>
+              <div class="form-check form-switch m-0">
+                <input class="form-check-input" type="checkbox" id="switchAgendarExamenes" name="agendar_examenes" value="1" style="width: 2.75em; height: 1.4em; cursor: pointer;">
+              </div>
+            </div>
+
+            <div id="seccionCamposExamenes" class="mt-3 d-none">
+              <datalist id="listaExamenesSugeridos">
+                <option value="Uroanálisis"></option>
+                <option value="Cuadro Hemático (Hemograma)"></option>
+                <option value="Perfil Renal (BUN, Creatinina, SDMA)"></option>
+                <option value="Perfil Hepático (ALT, AST, FA)"></option>
+                <option value="Coprológico / Coproscópico"></option>
+                <option value="Ecografía Abdominal"></option>
+                <option value="Radiografía (Rayos X)"></option>
+                <option value="Citología"></option>
+                <option value="Raspado Cutáneo"></option>
+                <option value="Química Sanguínea"></option>
+                <option value="T4 Total / Tiroides"></option>
+                <option value="Panel Viral / Infeccioso"></option>
+              </datalist>
+
+              <div id="contenedorExamenes" class="d-flex flex-column gap-3">
+                <!-- Se inyectan filas dinámicamente -->
+              </div>
+
+              <div class="mt-3">
+                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold" id="btnAgregarExamen">
+                  <i class="bi bi-plus-circle me-1"></i> + Otro Examen de Control
+                </button>
+              </div>
+
+              <div class="alert alert-primary bg-white border border-primary-subtle rounded-3 p-2.5 mt-3 mb-0 d-flex align-items-center gap-2 shadow-xs">
+                <i class="bi bi-whatsapp text-success fs-5"></i>
+                <div class="small text-dark">
+                  <strong>Recordatorio automático y Agenda:</strong> Cada examen quedará registrado en la <strong>Agenda Médica</strong> y en las alertas del <strong>Dashboard</strong> para avisar al tutor por WhatsApp con un solo clic.
                 </div>
               </div>
             </div>
@@ -1035,6 +1113,229 @@ document.addEventListener('DOMContentLoaded', function() {
       }
     });
   });
+
+  // =========================================================================
+  // CONSTRUCTOR DINÁMICO DE MEDICAMENTOS (FÓRMULA MÉDICA ESTRUCTURADA)
+  // =========================================================================
+  const contenedorMeds = document.getElementById('contenedorMedicamentos');
+  const btnAgregarMed = document.getElementById('btnAgregarMedicamento');
+  const inputRecetaHidden = document.getElementById('receta_medica_hidden');
+  const inputJsonHidden = document.getElementById('receta_items_json_hidden');
+  const textareaRecom = document.getElementById('recomendaciones_receta');
+  const ROMANOS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
+
+  function renumerarMedicamentos() {
+    if (!contenedorMeds) return;
+    const badges = contenedorMeds.querySelectorAll('.num-romano-badge');
+    badges.forEach((badge, idx) => {
+      badge.textContent = `${ROMANOS[idx] || (idx + 1)}.`;
+    });
+  }
+
+  function agregarFilaMedicamento(nombre = '', uso = '') {
+    if (!contenedorMeds) return;
+    const rowId = `med-row-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const row = document.createElement('div');
+    row.className = 'p-3 bg-white rounded-3 border border-danger-subtle shadow-xs item-medicamento-row';
+    row.id = rowId;
+    row.style.border = '1px solid #fecaca !important; background: #fffdfd;';
+    row.innerHTML = `
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="badge rounded-pill px-2.5 py-1 fw-bold text-danger bg-danger-subtle font-monospace num-romano-badge" style="font-size: 0.8rem;">
+          I.
+        </span>
+        <button type="button" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-0.5 btn-eliminar-med" title="Quitar este medicamento">
+          <i class="bi bi-trash me-1"></i>Quitar
+        </button>
+      </div>
+      <div class="row g-2">
+        <div class="col-12 col-md-5">
+          <label class="form-label small fw-bold text-dark mb-1">Medicamento / Presentación: <span class="text-danger">*</span></label>
+          <input type="text" class="form-control form-control-sm rounded-2 bg-white med-item-nombre font-monospace fw-bold" placeholder="Ej. NEFROTEC TABLETAS o AMOXICILINA 250mg" value="${nombre.replace(/"/g, '&quot;')}">
+        </div>
+        <div class="col-12 col-md-7">
+          <label class="form-label small fw-bold text-dark mb-1"><span class="text-danger fw-bold" style="color: #BE123C !important;">USO:</span> Dosis e Instrucciones: <span class="text-danger">*</span></label>
+          <textarea rows="2" class="form-control form-control-sm rounded-2 bg-white med-item-uso" placeholder="Ej. ADMINISTRAR VÍA ORAL 2 TABLETAS CADA 12 HORAS POR 1 MES INICIALMENTE.">${uso}</textarea>
+        </div>
+      </div>
+    `;
+    contenedorMeds.appendChild(row);
+
+    row.querySelector('.btn-eliminar-med').addEventListener('click', function() {
+      row.remove();
+      renumerarMedicamentos();
+      if (contenedorMeds.children.length === 0) {
+        agregarFilaMedicamento();
+      }
+    });
+
+    renumerarMedicamentos();
+  }
+
+  if (btnAgregarMed) {
+    btnAgregarMed.addEventListener('click', function(e) {
+      e.preventDefault();
+      agregarFilaMedicamento();
+    });
+  }
+
+  // Pre-cargar medicamentos si existen (consulta previa o reintento)
+  {% if consulta and consulta.items_receta %}
+    {% for it in consulta.items_receta %}
+      agregarFilaMedicamento({{ (it.medicamento or '')|tojson }}, {{ (it.uso or '')|tojson }});
+    {% endfor %}
+  {% else %}
+    agregarFilaMedicamento();
+  {% endif %}
+
+  // =========================================================================
+  // AGENDAMIENTO DE EXÁMENES DE CONTROL / LABORATORIO (MÚLTIPLES)
+  // =========================================================================
+  const switchExamenes = document.getElementById('switchAgendarExamenes');
+  const seccionExamenes = document.getElementById('seccionCamposExamenes');
+  const contenedorExamenes = document.getElementById('contenedorExamenes');
+  const btnAgregarExamen = document.getElementById('btnAgregarExamen');
+  let examCounter = 0;
+
+  function calcularFechaFutura(dias) {
+    const d = new Date();
+    d.setDate(d.getDate() + dias);
+    d.setHours(9, 0, 0, 0);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const h = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${y}-${m}-${day}T${h}:${min}`;
+  }
+
+  function agregarFilaExamen(tipo = '', fecha = '', obs = '', diasDefecto = 20) {
+    if (!contenedorExamenes) return;
+    examCounter++;
+    const rowId = `exam-row-${Date.now()}-${examCounter}`;
+    const fechaVal = fecha || calcularFechaFutura(diasDefecto);
+    const row = document.createElement('div');
+    row.className = 'p-3 bg-white rounded-3 shadow-xs item-examen-row';
+    row.id = rowId;
+    row.style.border = '1.5px solid #c4b5fd !important; background: #faf5ff;';
+    row.innerHTML = `
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background: #ede9fe; color: #6d28d9; font-size: 0.75rem;">
+          <i class="bi bi-clipboard2-pulse me-1"></i>Examen #${examCounter}
+        </span>
+        <button type="button" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-0.5 btn-eliminar-examen" title="Quitar este examen">
+          <i class="bi bi-trash me-1"></i>Quitar
+        </button>
+      </div>
+      <div class="row g-2">
+        <div class="col-12 col-md-5">
+          <label class="form-label small fw-bold text-dark mb-1">Tipo / Nombre del Examen: <span class="text-danger">*</span></label>
+          <input type="text" name="examenes_tipo[]" list="listaExamenesSugeridos" class="form-control form-control-sm rounded-2 bg-white exam-input-tipo fw-semibold" placeholder="Ej. Uroanálisis, Cuadro Hemático, Perfil Renal..." value="${tipo.replace(/"/g, '&quot;')}" required>
+        </div>
+        <div class="col-12 col-md-4">
+          <label class="form-label small fw-bold text-dark mb-1">Fecha Programada: <span class="text-danger">*</span></label>
+          <input type="datetime-local" name="examenes_fecha[]" class="form-control form-control-sm rounded-2 bg-white exam-input-fecha" value="${fechaVal}" required>
+          <div class="d-flex flex-wrap gap-1 mt-1">
+            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-0 px-1.5 chip-fecha-exam" data-dias="15" style="font-size: 0.68rem;">+15d</button>
+            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-0 px-1.5 chip-fecha-exam" data-dias="20" style="font-size: 0.68rem;">+20d</button>
+            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-0 px-1.5 chip-fecha-exam" data-dias="30" style="font-size: 0.68rem;">+30d</button>
+            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-0 px-1.5 chip-fecha-exam" data-dias="40" style="font-size: 0.68rem;">+40d</button>
+          </div>
+        </div>
+        <div class="col-12 col-md-3">
+          <label class="form-label small fw-bold text-dark mb-1">Observaciones / Indicación:</label>
+          <input type="text" name="examenes_obs[]" class="form-control form-control-sm rounded-2 bg-white" placeholder="Ej. Ayuno 8h / Traer orina fresca" value="${obs.replace(/"/g, '&quot;')}">
+        </div>
+      </div>
+    `;
+    contenedorExamenes.appendChild(row);
+
+    const inputFecha = row.querySelector('.exam-input-fecha');
+    row.querySelectorAll('.chip-fecha-exam').forEach(btn => {
+      btn.addEventListener('click', function(e) {
+        e.preventDefault();
+        const dias = parseInt(this.dataset.dias, 10) || 20;
+        inputFecha.value = calcularFechaFutura(dias);
+      });
+    });
+
+    row.querySelector('.btn-eliminar-examen').addEventListener('click', function() {
+      row.remove();
+      if (contenedorExamenes.children.length === 0) {
+        if (switchExamenes) switchExamenes.checked = false;
+        seccionExamenes.classList.add('d-none');
+      }
+    });
+  }
+
+  function toggleExamenesSection() {
+    if (!switchExamenes || !seccionExamenes) return;
+    if (switchExamenes.checked) {
+      seccionExamenes.classList.remove('d-none');
+      if (contenedorExamenes.children.length === 0) {
+        agregarFilaExamen('', '', '', 20);
+      }
+    } else {
+      seccionExamenes.classList.add('d-none');
+    }
+  }
+
+  if (switchExamenes) {
+    switchExamenes.addEventListener('change', toggleExamenesSection);
+  }
+
+  if (btnAgregarExamen) {
+    btnAgregarExamen.addEventListener('click', function(e) {
+      e.preventDefault();
+      const defectoDias = (contenedorExamenes.children.length === 1) ? 40 : 20;
+      agregarFilaExamen('', '', '', defectoDias);
+    });
+  }
+
+  // Sincronizar Medicamentos al enviar formulario SOAP
+  const formConsulta = document.getElementById('formConsultaSOAP') || document.querySelector('form');
+  if (formConsulta) {
+    formConsulta.addEventListener('submit', function() {
+      if (!contenedorMeds) return;
+      const nombres = contenedorMeds.querySelectorAll('.med-item-nombre');
+      const usos = contenedorMeds.querySelectorAll('.med-item-uso');
+      const items = [];
+      const textLines = [];
+
+      nombres.forEach((inp, idx) => {
+        const nom = inp.value.trim();
+        const uso = usos[idx] ? usos[idx].value.trim() : '';
+        if (nom || uso) {
+          items.push({ medicamento: nom, uso: uso });
+          const rom = ROMANOS[idx] || (idx + 1);
+          if (uso) {
+            textLines.push(`${rom}. ${nom}\nUSO: ${uso}`);
+          } else {
+            textLines.push(`${rom}. ${nom}`);
+          }
+        }
+      });
+
+      const recomTxt = textareaRecom ? textareaRecom.value.trim() : '';
+      if (inputJsonHidden) {
+        inputJsonHidden.value = JSON.stringify({ items: items, recomendaciones: recomTxt });
+      }
+
+      if (inputRecetaHidden) {
+        if (textLines.length > 0) {
+          let fullStr = textLines.join('\n\n');
+          if (recomTxt) {
+            fullStr += '\n\nRecomendaciones:\n' + recomTxt;
+          }
+          inputRecetaHidden.value = fullStr;
+        } else if (recomTxt) {
+          inputRecetaHidden.value = 'Recomendaciones:\n' + recomTxt;
+        } else {
+          inputRecetaHidden.value = '';
+        }
+      }
+    });
+  }
 
   // Inicializar primer sistema
   loadInspector(0);

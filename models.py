@@ -1586,6 +1586,7 @@ class ConsultaMedica(BaseModel):
     diagnostico = db.Column(db.Text, nullable=False)  # Avalúo / Diagnóstico (A)
     plan_tratamiento = db.Column(db.Text, nullable=False)  # Plan / Tratamiento (P)
     receta_medica = db.Column(db.Text)
+    receta_items_json = db.Column(db.Text)  # Estructura JSON: [{"medicamento": "...", "uso": "..."}, ...]
     observaciones = db.Column(db.Text)
 
     venta_id = db.Column(db.Integer, db.ForeignKey("ventas.id"))
@@ -1672,6 +1673,62 @@ class ConsultaMedica(BaseModel):
         if not self.tutor or not self.tutor.whatsapp_efectivo:
             return None
         return enlace_whatsapp(self.tutor.whatsapp_efectivo, self.mensaje_whatsapp_receta)
+
+    @property
+    def items_receta(self) -> list[dict]:
+        """Devuelve la lista estructurada de medicamentos [{medicamento, uso}, ...].
+        Si existe receta_items_json, lo parsea directamente.
+        Si no, parsea con retrocompatibilidad el texto plano de receta_medica."""
+        if self.receta_items_json:
+            try:
+                import json
+                data = json.loads(self.receta_items_json)
+                if isinstance(data, list):
+                    return [item for item in data if isinstance(item, dict) and (item.get("medicamento") or item.get("uso"))]
+                if isinstance(data, dict):
+                    items = data.get("items", [])
+                    if isinstance(items, list):
+                        return [item for item in items if isinstance(item, dict) and (item.get("medicamento") or item.get("uso"))]
+            except Exception:
+                pass
+
+        if not self.receta_medica:
+            return []
+
+        # Retrocompatibilidad para fórmulas guardadas como texto plano
+        import re
+        texto = self.receta_medica.strip()
+        bloques = re.split(r'\n\s*(?:[I|V|X|L|C|D|M]+\.|\d+[\.\)])\s*', '\n' + texto)
+        items = []
+        for b in bloques:
+            b = b.strip()
+            if not b:
+                continue
+            partes_uso = re.split(r'(?i)\b(?:uso|dosis|posologia|indicaciones)\s*:\s*', b, maxsplit=1)
+            if len(partes_uso) == 2:
+                items.append({
+                    "medicamento": partes_uso[0].strip(),
+                    "uso": partes_uso[1].strip()
+                })
+            else:
+                items.append({
+                    "medicamento": b,
+                    "uso": ""
+                })
+        return items if items else [{"medicamento": texto, "uso": ""}]
+
+    @property
+    def recomendaciones_receta(self) -> str:
+        """Devuelve las recomendaciones generales de la fórmula si existen."""
+        if self.receta_items_json:
+            try:
+                import json
+                data = json.loads(self.receta_items_json)
+                if isinstance(data, dict) and data.get("recomendaciones"):
+                    return str(data.get("recomendaciones", "")).strip()
+            except Exception:
+                pass
+        return (self.observaciones or "").strip()
 
 
     @property
@@ -2137,6 +2194,7 @@ TIPOS_CITA = {
     "vacunacion": "Vacunación",
     "cirugia": "Cirugía",
     "control": "Control",
+    "examen": "Examen / Laboratorio",
     "otro": "Otro",
 }
 
@@ -2381,9 +2439,11 @@ class ExamenLaboratorio(BaseModel):
     categoria = db.Column(db.String(50), default="laboratorio", nullable=False)
     tipo_examen = db.Column(db.String(150), nullable=False)
     fecha_toma = db.Column(db.DateTime(timezone=True), nullable=False, default=obtener_hora_bogota)
+    fecha_programada = db.Column(db.DateTime(timezone=True), nullable=True)
     laboratorio_externo = db.Column(db.String(150))
     archivo_resultado = db.Column(db.String(255))
     interpretacion = db.Column(db.Text)
+    observaciones = db.Column(db.Text)
     estado = db.Column(db.String(20), nullable=False, default="solicitado")
 
     fecha_registro = db.Column(db.DateTime(timezone=True), nullable=False, default=obtener_hora_bogota)
@@ -2445,6 +2505,95 @@ class ExamenLaboratorio(BaseModel):
         if not self.archivo_resultado:
             return False
         return self.archivo_resultado.lower().endswith(".pdf")
+
+    @property
+    def fecha_efectiva(self):
+        """Devuelve fecha_programada si existe, de lo contrario fecha_toma."""
+        return self.fecha_programada or self.fecha_toma
+
+    @property
+    def estado_proximo_examen(self) -> str:
+        """Devuelve 'vencido', 'hoy', 'manana', 'proximo' o 'sin_fecha'."""
+        f = self.fecha_programada
+        if not f:
+            return "sin_fecha"
+        hoy = hoy_bogota()
+        fecha_d = f.date() if hasattr(f, "date") else f
+        if fecha_d < hoy:
+            return "vencido"
+        elif fecha_d == hoy:
+            return "hoy"
+        elif fecha_d == hoy + timedelta(days=1):
+            return "manana"
+        else:
+            return "proximo"
+
+    @property
+    def etiqueta_proximo_examen(self) -> str:
+        if not self.fecha_programada:
+            return ""
+        est = self.estado_proximo_examen
+        f_str = self.fecha_programada.strftime("%d/%m/%Y") if hasattr(self.fecha_programada, "strftime") else str(self.fecha_programada)
+        hora_str = self.fecha_programada.strftime("%I:%M %p") if hasattr(self.fecha_programada, "strftime") else ""
+        if est == "vencido":
+            return f"Vencido {f_str}"
+        elif est == "hoy":
+            return f"Hoy {hora_str}"
+        elif est == "manana":
+            return f"Mañana {hora_str}"
+        else:
+            dias_dif = (self.fecha_programada.date() - hoy_bogota()).days
+            return f"En {dias_dif}d ({f_str})"
+
+    @property
+    def enlace_google_calendar(self) -> str | None:
+        if not self.fecha_programada:
+            return None
+        clinica_nombre = ConfiguracionSistema.obtener("clinica_nombre", "Sandía Medicina & Spa Veterinario")
+        clinica_dir = ConfiguracionSistema.obtener("clinica_direccion", "")
+        titulo = f"🔬 Examen ({self.tipo_examen}) - {self.mascota.nombre if self.mascota else 'Mascota'}"
+        desc = f"Examen clínico programado en {clinica_nombre}.\nPaciente: {self.mascota.nombre if self.mascota else ''}\nExamen: {self.tipo_examen}\nNotas: {self.observaciones or ''}"
+        return generar_enlace_google_calendar(
+            titulo=titulo,
+            fecha_inicio=self.fecha_programada,
+            duracion_minutos=30,
+            descripcion=desc,
+            ubicacion=clinica_dir,
+        )
+
+    @property
+    def mensaje_whatsapp_recordatorio(self) -> str:
+        nombre_tutor = self.mascota.tutor.nombre_completo if (self.mascota and self.mascota.tutor) else "Estimado/a tutor(a)"
+        nombre_mascota = self.mascota.nombre if self.mascota else "su mascota"
+        clinica_nombre = ConfiguracionSistema.obtener("clinica_nombre", "Sandía · Medicina & Spa Veterinario")
+        clinica_dir = ConfiguracionSistema.obtener("clinica_direccion", "")
+        f_prox_str = self.fecha_programada.strftime("%d/%m/%Y %I:%M %p") if hasattr(self.fecha_programada, "strftime") else str(self.fecha_programada)
+
+        msg = f"🐾 *{clinica_nombre}* 🍉\n"
+        msg += f"🔬 *RECORDATORIO DE EXAMEN MÉDICO / AYUDA DIAGNÓSTICA*\n\n"
+        msg += f"Hola *{nombre_tutor}*, te recordamos que *{nombre_mascota}* tiene programado su examen médico:\n\n"
+        msg += f"📋 *Examen / Estudio:* {self.tipo_examen}\n"
+        msg += f"📅 *Fecha y Hora:* {f_prox_str}\n"
+        if self.observaciones:
+            msg += f"📝 *Indicaciones previas:* {self.observaciones}\n"
+        if clinica_dir:
+            msg += f"📍 *Sede:* {clinica_dir}\n"
+        msg += "\n"
+
+        link_gcal = self.enlace_google_calendar
+        if link_gcal:
+            msg += f"👉 *Agendar en Google Calendar:*\n{link_gcal}\n\n"
+
+        msg += f"¡Te esperamos con {nombre_mascota}! 🐾✨\n"
+        msg += f"_{clinica_nombre}_"
+        return msg
+
+    @property
+    def enlace_whatsapp_recordatorio(self) -> str | None:
+        tutor = self.mascota.tutor if self.mascota else None
+        if not tutor or not tutor.whatsapp_efectivo or not self.fecha_programada:
+            return None
+        return enlace_whatsapp(tutor.whatsapp_efectivo, self.mensaje_whatsapp_recordatorio)
 
     def __repr__(self):
         return f"<ExamenLaboratorio {self.id} {self.tipo_examen!r} categoria={self.categoria} estado={self.estado}>"

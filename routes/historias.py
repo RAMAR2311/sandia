@@ -1,7 +1,7 @@
 import io
 import json
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 
 import pandas as pd
@@ -39,6 +39,7 @@ from forms import (
 from models import (
     CATEGORIAS_NOTA_CLINICA,
     CertificadoSaludAnimal,
+    Cita,
     CitaSpa,
     Cirugia,
     ConfiguracionSistema,
@@ -882,6 +883,7 @@ def consulta_nueva(mascota_id: int):
                 diagnostico=form.diagnostico.data.strip(),
                 plan_tratamiento=form.plan_tratamiento.data.strip(),
                 receta_medica=form.receta_medica.data.strip() if form.receta_medica.data else None,
+                receta_items_json=request.form.get("receta_items_json").strip() if request.form.get("receta_items_json") and request.form.get("receta_items_json").strip() not in ("", "{}") else None,
                 observaciones=form.observaciones.data.strip() if form.observaciones.data else None,
                 creado_por_id=current_user.id,
             )
@@ -919,9 +921,76 @@ def consulta_nueva(mascota_id: int):
                 )
                 db.session.add(control_creado)
 
+            # Agendar exámenes de control / laboratorio si fueron solicitados
+            examenes_tipo = request.form.getlist("examenes_tipo[]")
+            examenes_fecha = request.form.getlist("examenes_fecha[]")
+            examenes_obs = request.form.getlist("examenes_obs[]")
+            total_examenes_creados = 0
+
+            for tipo_ex, f_str, obs_ex in zip(examenes_tipo, examenes_fecha, examenes_obs):
+                tipo_ex = (tipo_ex or "").strip()
+                if not tipo_ex:
+                    continue
+                dt_examen = None
+                if f_str and f_str.strip():
+                    try:
+                        dt = datetime.fromisoformat(f_str.strip())
+                        if dt.tzinfo is None:
+                            dt = dt.replace(tzinfo=ZONA_BOGOTA)
+                        dt_examen = dt
+                    except Exception:
+                        pass
+                if not dt_examen:
+                    dt_examen = datetime.combine(hoy_bogota() + timedelta(days=20), time(9, 0), tzinfo=ZONA_BOGOTA)
+
+                cat = "laboratorio"
+                t_lower = tipo_ex.lower()
+                if any(w in t_lower for w in ("ecograf", "ultrason")):
+                    cat = "ecografia"
+                elif any(w in t_lower for w in ("radiograf", "rayos", "rx")):
+                    cat = "radiografia"
+                elif any(w in t_lower for w in ("cardio", "electro", "ecg")):
+                    cat = "cardiologia"
+
+                obs_clean = (obs_ex or "").strip() or None
+
+                # 1. Registro de ExamenLaboratorio (estado solicitado)
+                examen = ExamenLaboratorio(
+                    mascota_id=mascota.id,
+                    consulta_id=consulta.id,
+                    solicitado_por_id=current_user.id,
+                    categoria=cat,
+                    tipo_examen=tipo_ex,
+                    fecha_toma=dt_examen,
+                    fecha_programada=dt_examen,
+                    observaciones=obs_clean,
+                    estado="solicitado",
+                )
+                db.session.add(examen)
+
+                # 2. Cita en agenda general médica (tipo="examen")
+                cita_examen = Cita(
+                    mascota_id=mascota.id,
+                    tutor_id=mascota.tutor_id,
+                    profesional_id=current_user.id,
+                    tipo="examen",
+                    fecha_hora=dt_examen,
+                    duracion_minutos=30,
+                    estado="programada",
+                    motivo=f"Examen: {tipo_ex}",
+                    notas=f"Examen programado desde consulta #{consulta.id:04d}." + (f" Indicaciones: {obs_clean}" if obs_clean else ""),
+                    creado_por_id=current_user.id,
+                )
+                db.session.add(cita_examen)
+                total_examenes_creados += 1
+
             db.session.commit()
-            if control_creado:
+            if control_creado and total_examenes_creados > 0:
+                flash(f"Consulta médica guardada, Control agendado para el {control_creado.fecha_proximo_control.strftime('%d/%m/%Y %I:%M %p')} y {total_examenes_creados} examen(es) programado(s) en la agenda.", "success")
+            elif control_creado:
                 flash(f"Consulta médica guardada y Próximo Control agendado para el {control_creado.fecha_proximo_control.strftime('%d/%m/%Y %I:%M %p')}.", "success")
+            elif total_examenes_creados > 0:
+                flash(f"Consulta médica guardada y {total_examenes_creados} examen(es) de control programado(s) en la agenda.", "success")
             else:
                 flash("Consulta médica (SOAP) guardada correctamente.", "success")
             return redirect(url_for("historias.consulta_detalle", id=consulta.id))
@@ -1012,6 +1081,9 @@ def consulta_editar(id: int):
             consulta.diagnostico = form.diagnostico.data.strip()
             consulta.plan_tratamiento = form.plan_tratamiento.data.strip()
             consulta.receta_medica = form.receta_medica.data.strip() if form.receta_medica.data else None
+            receta_items_json_val = request.form.get("receta_items_json")
+            if receta_items_json_val and receta_items_json_val.strip() and receta_items_json_val.strip() not in ("", "{}"):
+                consulta.receta_items_json = receta_items_json_val.strip()
             consulta.observaciones = form.observaciones.data.strip() if form.observaciones.data else None
 
             # Actualizar alimentación en el perfil si cambió
@@ -1048,6 +1120,65 @@ def consulta_editar(id: int):
                         creado_por_id=current_user.id,
                     )
                     db.session.add(nuevo_ctl)
+
+            # Agendar exámenes adicionales si fueron solicitados
+            examenes_tipo = request.form.getlist("examenes_tipo[]")
+            examenes_fecha = request.form.getlist("examenes_fecha[]")
+            examenes_obs = request.form.getlist("examenes_obs[]")
+
+            for tipo_ex, f_str, obs_ex in zip(examenes_tipo, examenes_fecha, examenes_obs):
+                tipo_ex = (tipo_ex or "").strip()
+                if not tipo_ex:
+                    continue
+                dt_examen = None
+                if f_str and f_str.strip():
+                    try:
+                        dt = datetime.fromisoformat(f_str.strip())
+                        if dt.tzinfo is None:
+                            dt = dt.replace(tzinfo=ZONA_BOGOTA)
+                        dt_examen = dt
+                    except Exception:
+                        pass
+                if not dt_examen:
+                    dt_examen = datetime.combine(hoy_bogota() + timedelta(days=20), time(9, 0), tzinfo=ZONA_BOGOTA)
+
+                cat = "laboratorio"
+                t_lower = tipo_ex.lower()
+                if any(w in t_lower for w in ("ecograf", "ultrason")):
+                    cat = "ecografia"
+                elif any(w in t_lower for w in ("radiograf", "rayos", "rx")):
+                    cat = "radiografia"
+                elif any(w in t_lower for w in ("cardio", "electro", "ecg")):
+                    cat = "cardiologia"
+
+                obs_clean = (obs_ex or "").strip() or None
+
+                examen = ExamenLaboratorio(
+                    mascota_id=mascota.id,
+                    consulta_id=consulta.id,
+                    solicitado_por_id=current_user.id,
+                    categoria=cat,
+                    tipo_examen=tipo_ex,
+                    fecha_toma=dt_examen,
+                    fecha_programada=dt_examen,
+                    observaciones=obs_clean,
+                    estado="solicitado",
+                )
+                db.session.add(examen)
+
+                cita_examen = Cita(
+                    mascota_id=mascota.id,
+                    tutor_id=mascota.tutor_id,
+                    profesional_id=current_user.id,
+                    tipo="examen",
+                    fecha_hora=dt_examen,
+                    duracion_minutos=30,
+                    estado="programada",
+                    motivo=f"Examen: {tipo_ex}",
+                    notas=f"Examen programado desde consulta #{consulta.id:04d}." + (f" Indicaciones: {obs_clean}" if obs_clean else ""),
+                    creado_por_id=current_user.id,
+                )
+                db.session.add(cita_examen)
 
             db.session.commit()
             flash("Consulta médica actualizada correctamente.", "success")

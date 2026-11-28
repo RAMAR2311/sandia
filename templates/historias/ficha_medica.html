@@ -1215,11 +1215,17 @@
                         <i class="bi {{ e.icono_categoria }} me-1"></i> {{ e.categoria_etiqueta }}
                       </span>
                       <span class="text-muted small d-inline-flex align-items-center gap-1">
-                        <i class="bi bi-calendar-event me-1"></i>{{ e.fecha_toma|fecha }}
+                        {% if e.fecha_programada %}
+                          <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background: #ede9fe; color: #6d28d9; border: 1px solid #ddd6fe; font-size: 0.72rem;">
+                            <i class="bi bi-clock-history me-1"></i>Programado: {{ e.fecha_programada|fecha }} {{ e.fecha_programada|hora }}
+                          </span>
+                        {% else %}
+                          <i class="bi bi-calendar-event me-1"></i>{{ e.fecha_toma|fecha }}
+                        {% endif %}
                         <button type="button" class="btn btn-xs btn-outline-primary rounded-pill px-2 py-0 ms-1 btn-editar-fecha-examen fw-bold shadow-2xs" 
                                 data-id="{{ e.id }}" 
                                 data-nombre="{{ e.tipo_examen }}" 
-                                data-fecha="{{ e.fecha_toma|fecha_iso }}"
+                                data-fecha="{{ (e.fecha_programada or e.fecha_toma)|fecha_iso }}"
                                 style="font-size: 0.72rem; line-height: 1.5;"
                                 title="Cambiar fecha de este examen">
                           <i class="bi bi-pencil-square me-1"></i>Cambiar fecha
@@ -1250,6 +1256,11 @@
                       </div>
 
                       <div class="d-flex gap-2">
+                        {% if e.enlace_whatsapp_recordatorio and e.estado == 'solicitado' %}
+                        <a href="{{ e.enlace_whatsapp_recordatorio }}" target="_blank" rel="noopener" class="btn btn-outline-success btn-sm fw-bold rounded-pill shadow-xs" title="Enviar recordatorio de examen por WhatsApp">
+                          <i class="bi bi-whatsapp me-1"></i> Recordar
+                        </a>
+                        {% endif %}
                         {% if e.archivo_resultado %}
                           {% if e.es_imagen %}
                             <a href="{{ url_for('static', filename='uploads/examenes/' ~ e.archivo_resultado) }}" target="_blank" class="btn btn-outline-warning btn-sm text-dark fw-bold">
@@ -1268,7 +1279,7 @@
                         <button type="button" class="btn btn-outline-primary btn-sm fw-bold btn-editar-fecha-examen"
                                 data-id="{{ e.id }}" 
                                 data-nombre="{{ e.tipo_examen }}" 
-                                data-fecha="{{ e.fecha_toma|fecha_iso }}"
+                                data-fecha="{{ (e.fecha_programada or e.fecha_toma)|fecha_iso }}"
                                 title="Cambiar fecha de realización de este examen">
                           <i class="bi bi-calendar-event me-1"></i> Fecha
                         </button>
@@ -1277,6 +1288,12 @@
                         </a>
                       </div>
                     </div>
+
+                    {% if e.observaciones %}
+                    <div class="mt-2 mb-2 p-2 bg-light rounded-2 border border-secondary border-opacity-10 small text-secondary">
+                      <strong class="text-dark"><i class="bi bi-info-circle me-1 text-primary"></i>Indicación / Nota previa:</strong> {{ e.observaciones }}
+                    </div>
+                    {% endif %}
 
                     <!-- Visualización de Comentarios / Hallazgos si existen -->
                     {% if e.interpretacion %}

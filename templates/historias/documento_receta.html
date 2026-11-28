@@ -225,16 +225,34 @@
           Medicamentos, Dosis & Instrucciones de Uso
         </h6>
 
+        {% if consulta.items_receta and (consulta.items_receta|length > 1 or consulta.items_receta[0].uso) %}
+        <div class="d-flex flex-column gap-3">
+          {% for item in consulta.items_receta %}
+          <div class="p-3 rounded-3 bg-white border border-secondary border-opacity-10 shadow-xs">
+            <div class="fw-bold text-dark fs-6">
+              <span class="text-danger fw-bold me-1">{% if loop.index == 1 %}I.{% elif loop.index == 2 %}II.{% elif loop.index == 3 %}III.{% elif loop.index == 4 %}IV.{% elif loop.index == 5 %}V.{% elif loop.index == 6 %}VI.{% elif loop.index == 7 %}VII.{% elif loop.index == 8 %}VIII.{% elif loop.index == 9 %}IX.{% elif loop.index == 10 %}X.{% else %}{{ loop.index }}.{% endif %}</span> {{ item.medicamento }}
+            </div>
+            {% if item.uso %}
+            <div class="mt-1.5 ps-3 border-start border-2 border-danger-subtle small text-secondary">
+              <strong class="text-danger" style="color: #BE123C !important;">USO:</strong> {{ item.uso }}
+            </div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
         <div class="receta-texto">{{ consulta.receta_medica or consulta.plan_tratamiento or 'Sin prescripción médica registrada.' }}</div>
+        {% endif %}
       </div>
 
-      {% if consulta.observaciones %}
+      {% set recom_gral = consulta.recomendaciones_receta or consulta.observaciones %}
+      {% if recom_gral %}
       <!-- Recomendaciones Adicionales -->
       <div class="p-3 bg-light rounded-3 border mb-4">
         <h6 class="fw-bold text-dark small text-uppercase mb-1" style="letter-spacing: 0.5px;">
           <i class="bi bi-info-circle text-danger me-1"></i> Recomendaciones / Cuidados Especiales
         </h6>
-        <p class="small text-secondary mb-0" style="white-space: pre-wrap;">{{ consulta.observaciones }}</p>
+        <p class="small text-secondary mb-0" style="white-space: pre-wrap;">{{ recom_gral }}</p>
       </div>
       {% endif %}
 
