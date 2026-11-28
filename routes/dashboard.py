@@ -226,9 +226,18 @@ MODULOS = [
 ]
 
 
-def modulos_para(rol: str) -> list[dict]:
-    """Módulos accesibles para un rol, en orden de aparición."""
-    return [modulo for modulo in MODULOS if rol in modulo["roles"]]
+def modulos_para(rol: str, usuario=None) -> list[dict]:
+    """Módulos accesibles para un rol y/o usuario con permisos granulares."""
+    resultado = []
+    for modulo in MODULOS:
+        clave = modulo["clave"]
+        if usuario and getattr(usuario, "is_authenticated", False):
+            if getattr(usuario, "es_admin", False) or (hasattr(usuario, "tiene_permiso") and usuario.tiene_permiso(clave)):
+                resultado.append(modulo)
+        elif rol:
+            if rol in modulo.get("roles", ()):
+                resultado.append(modulo)
+    return resultado
 
 
 def vacunas_por_vencer(limite_dias: int = 15, tope: int = 20):
@@ -517,7 +526,7 @@ def index():
     except Exception:
         db.session.rollback()
 
-    todos_modulos = modulos_para(current_user.rol)
+    todos_modulos = modulos_para(current_user.rol, usuario=current_user)
     modulos_esenciales = [m for m in todos_modulos if m.get("esencial", False)]
     modulos_secundarios = [m for m in todos_modulos if not m.get("esencial", False)]
 

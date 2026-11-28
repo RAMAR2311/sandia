@@ -345,7 +345,7 @@
         <i class="bi bi-plus-circle-fill fs-6"></i>
         <span>Nueva Mascota</span>
       </a>
-      {% if current_user.rol in ('admin', 'cajero') %}
+      {% if current_user.es_admin or current_user.tiene_permiso('pos') or current_user.rol in ('cajero', 'auxiliar', 'recepcion', 'veterinario') %}
       <a href="{{ url_for('pos.terminal') }}" class="btn-destello btn-destello--verde">
         <i class="bi bi-cart-check-fill fs-6"></i>
         <span>Punto de Venta</span>

@@ -202,6 +202,76 @@
           </div>
           {% for error in form.rol.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
 
+          {# ── Sección de Permisos Granulares por Módulo ── #}
+          <div class="mt-4 pt-3 border-top mb-4">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+              <div>
+                <div class="fw-bold text-dark fs-6 d-flex align-items-center gap-1.5" style="font-family: var(--fuente-marca);">
+                  <i class="bi bi-shield-lock-fill text-danger"></i>
+                  <span>Permisos de Acceso a Módulos del Sistema</span>
+                </div>
+                <p class="text-secondary small mb-0 mt-0.5">
+                  Selecciona a qué secciones y herramientas tendrá acceso este usuario. Puedes personalizar cada permiso de forma independiente.
+                </p>
+              </div>
+              <div class="d-flex align-items-center gap-1.5 flex-wrap">
+                <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 shadow-2xs" onclick="seleccionarTodosPermisos(true)">
+                  <i class="bi bi-check-all me-1"></i>Marcar todos
+                </button>
+                <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 shadow-2xs" onclick="seleccionarTodosPermisos(false)">
+                  <i class="bi bi-x me-1"></i>Desmarcar todos
+                </button>
+                <button type="button" class="btn btn-xs btn-outline-primary rounded-pill px-2.5 py-1 shadow-2xs" onclick="restablecerPermisosSegunRol(true)">
+                  <i class="bi bi-arrow-counterclockwise me-1"></i>Sugeridos por Rol
+                </button>
+              </div>
+            </div>
+
+            <input type="hidden" name="permisos_enviados" value="1">
+
+            <div class="row g-3" id="contenedor-permisos-modulos">
+              {% for cat in permisos_sistema %}
+              <div class="col-12 col-md-6">
+                <div class="card border rounded-4 shadow-2xs h-100 bg-white overflow-hidden" style="border: 1.5px solid #E2E8F0 !important;">
+                  <div class="card-header py-2.5 px-3 bg-light border-bottom d-flex align-items-center justify-content-between">
+                    <span class="small fw-bold d-flex align-items-center gap-1.5" style="color: {{ cat.color }};">
+                      <i class="bi {{ cat.icono }}"></i>
+                      <span>{{ cat.categoria }}</span>
+                    </span>
+                    <span class="badge bg-white text-secondary border rounded-pill px-2 py-0.5" style="font-size: 0.65rem;">
+                      {{ cat.modulos|length }} módulos
+                    </span>
+                  </div>
+                  <div class="card-body p-2.5 d-flex flex-column gap-2">
+                    {% for mod in cat.modulos %}
+                    {% set activo_mod = (usuario.tiene_permiso(mod.clave)) if usuario else (mod.clave in permisos_defecto_rol.get('auxiliar', [])) %}
+                    <div class="p-2 rounded-3 border bg-light d-flex align-items-center justify-content-between gap-2">
+                      <div class="min-w-0">
+                        <label class="form-check-label fw-bold text-dark d-block cursor-pointer mb-0" for="permiso_{{ mod.clave }}" style="font-size: 0.84rem;">
+                          {{ mod.nombre }}
+                        </label>
+                        <span class="text-secondary small d-block" style="font-size: 0.72rem; line-height: 1.25;">
+                          {{ mod.descripcion }}
+                        </span>
+                      </div>
+                      <div class="form-check form-switch fs-5 mb-0 ms-2">
+                        <input class="form-check-input cursor-pointer check-permiso-modulo" 
+                               type="checkbox" 
+                               name="permisos_modulos" 
+                               value="{{ mod.clave }}" 
+                               id="permiso_{{ mod.clave }}" 
+                               data-clave="{{ mod.clave }}"
+                               {% if activo_mod %}checked{% endif %}>
+                      </div>
+                    </div>
+                    {% endfor %}
+                  </div>
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+
           {# Switch de Estado Activo #}
           <div class="p-3 rounded-4 bg-light border d-flex align-items-center justify-content-between">
             <div>
@@ -483,17 +553,53 @@
     if (previewAvatar) previewAvatar.style.background = meta.avatarBg;
 
     // Actualizar lista de módulos
-    if (previewModulos) {
-      const mods = modulosPorRol[rolSeleccionado] || [];
-      previewModulos.innerHTML = mods.map(m => `<li>${m}</li>`).join('');
+    actualizarPreviewModulos();
+  }
+
+  const permisosDefectoRol = {{ permisos_defecto_rol|tojson if permisos_defecto_rol else '{}' }};
+
+  function actualizarPreviewModulos() {
+    if (!previewModulos) return;
+    const activos = [];
+    document.querySelectorAll('.check-permiso-modulo:checked').forEach(chk => {
+      const card = chk.closest('.p-2');
+      const label = card ? card.querySelector('label').textContent.trim() : chk.value;
+      activos.push(label);
+    });
+    if (activos.length === 0) {
+      previewModulos.innerHTML = '<li class="text-danger small">⚠️ Sin módulos asignados</li>';
+    } else {
+      previewModulos.innerHTML = activos.map(m => `<li>✅ ${m}</li>`).join('');
     }
   }
+
+  function restablecerPermisosSegunRol(forzar) {
+    const rolActual = selectRol ? selectRol.value : 'auxiliar';
+    const permitidos = permisosDefectoRol[rolActual] || [];
+    document.querySelectorAll('.check-permiso-modulo').forEach(chk => {
+      const clave = chk.getAttribute('data-clave');
+      chk.checked = (rolActual === 'admin') || permitidos.includes(clave);
+    });
+    actualizarPreviewModulos();
+  }
+
+  function seleccionarTodosPermisos(marcar) {
+    document.querySelectorAll('.check-permiso-modulo').forEach(chk => {
+      chk.checked = marcar;
+    });
+    actualizarPreviewModulos();
+  }
+
+  document.querySelectorAll('.check-permiso-modulo').forEach(chk => {
+    chk.addEventListener('change', actualizarPreviewModulos);
+  });
 
   // Event Listeners para selección de rol
   tarjetasRol.forEach(tarjeta => {
     tarjeta.addEventListener('click', function() {
       const rol = this.getAttribute('data-rol');
       actualizarRolVisual(rol);
+      restablecerPermisosSegunRol(true);
     });
   });
 
@@ -533,6 +639,7 @@
   // Inicializar rol actual
   const rolInicial = (selectRol && selectRol.value) ? selectRol.value : 'admin';
   actualizarRolVisual(rolInicial || 'admin');
+  actualizarPreviewModulos();
 
   // Toggle Ver/Ocultar contraseña
   document.querySelectorAll('.btn-toggle-password').forEach(btn => {

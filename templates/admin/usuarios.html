@@ -232,6 +232,11 @@
           <span class="badge rounded-pill px-2.5 py-1 small fw-semibold" style="{{ rol_info.badge }}">
             <i class="bi {{ rol_info.icono }} me-1"></i>{{ u.rol_etiqueta }}
           </span>
+          {% if u.es_admin %}
+            <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2 py-0.5" style="font-size: 0.65rem;">Control Total</span>
+          {% else %}
+            <span class="badge bg-light text-secondary border rounded-pill px-2 py-0.5" style="font-size: 0.65rem;">{{ u.contar_permisos_activos() }} módulos</span>
+          {% endif %}
           {% if u.activo %}
             <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1 small fw-semibold">
               <i class="bi bi-check-circle-fill me-1"></i>Activo
@@ -333,11 +338,22 @@
             {% endif %}
           </td>
 
-          {# Rol #}
+          {# Rol y Permisos #}
           <td class="py-3">
-            <span class="badge rounded-pill px-3 py-1.5 small fw-semibold shadow-xs" style="{{ rol_info.badge }}">
-              <i class="bi {{ rol_info.icono }} me-1"></i>{{ u.rol_etiqueta }}
-            </span>
+            <div class="d-flex flex-column align-items-start gap-1">
+              <span class="badge rounded-pill px-3 py-1.5 small fw-semibold shadow-xs" style="{{ rol_info.badge }}">
+                <i class="bi {{ rol_info.icono }} me-1"></i>{{ u.rol_etiqueta }}
+              </span>
+              {% if u.es_admin %}
+                <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2 py-0.5" style="font-size: 0.65rem;">
+                  <i class="bi bi-shield-check me-0.5"></i>Control Total
+                </span>
+              {% else %}
+                <span class="badge bg-light text-secondary border rounded-pill px-2 py-0.5" style="font-size: 0.65rem;">
+                  <i class="bi bi-grid-fill me-0.5 text-primary"></i>{{ u.contar_permisos_activos() }} módulos activos
+                </span>
+              {% endif %}
+            </div>
           </td>
 
           {# Estado #}

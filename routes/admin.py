@@ -6,7 +6,17 @@ from sqlalchemy import func, or_, select
 
 from decorators import admin_required
 from forms import PerfilMedicoForm, RazaForm, UsuarioCrearForm, UsuarioForm, construir_configuracion_form, valor_de_campo
-from models import ESPECIES, GRUPOS_CONFIGURACION, ROLES, ConfiguracionSistema, Raza, Usuario, db
+from models import (
+    ESPECIES,
+    GRUPOS_CONFIGURACION,
+    ROLES,
+    ConfiguracionSistema,
+    Raza,
+    Usuario,
+    PERMISOS_SISTEMA,
+    PERMISOS_DEFECTO_POR_ROL,
+    db,
+)
 from utils import eliminar_firma_digital, guardar_firma_digital
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -94,6 +104,16 @@ def usuario_nuevo():
                 activo=form.activo.data,
             )
             usuario.establecer_password(form.password.data)
+
+            # Asignación de permisos granulares seleccionados
+            permisos_sel = request.form.getlist("permisos_modulos")
+            if form.rol.data == "admin":
+                usuario.permisos = {m["clave"]: True for cat in PERMISOS_SISTEMA for m in cat["modulos"]}
+            elif "permisos_enviados" in request.form:
+                usuario.permisos = {clave: True for clave in permisos_sel}
+            else:
+                usuario.permisos = {clave: True for clave in PERMISOS_DEFECTO_POR_ROL.get(form.rol.data, [])}
+
             try:
                 db.session.add(usuario)
                 db.session.commit()
@@ -105,7 +125,14 @@ def usuario_nuevo():
                 current_app.logger.info("Usuario %s creado por %s", usuario.email, current_user.email)
                 flash(f"Usuario {usuario.nombre} creado correctamente.", "success")
                 return redirect(url_for("admin.usuarios"))
-    return render_template("admin/usuario_form.html", form=form, usuario=None, ROLES=ROLES)
+    return render_template(
+        "admin/usuario_form.html",
+        form=form,
+        usuario=None,
+        ROLES=ROLES,
+        permisos_sistema=PERMISOS_SISTEMA,
+        permisos_defecto_rol=PERMISOS_DEFECTO_POR_ROL,
+    )
 
 
 @bp.route("/usuarios/<int:usuario_id>/editar", methods=["GET", "POST"])
@@ -132,6 +159,14 @@ def usuario_editar(usuario_id):
             usuario.especialidad = (form.especialidad.data or "").strip() or None
             usuario.rol = form.rol.data
             usuario.activo = form.activo.data
+
+            # Actualización de permisos granulares
+            permisos_sel = request.form.getlist("permisos_modulos")
+            if form.rol.data == "admin":
+                usuario.permisos = {m["clave"]: True for cat in PERMISOS_SISTEMA for m in cat["modulos"]}
+            elif "permisos_enviados" in request.form:
+                usuario.permisos = {clave: True for clave in permisos_sel}
+
             if form.password.data:
                 usuario.establecer_password(form.password.data)
             try:
@@ -144,7 +179,14 @@ def usuario_editar(usuario_id):
                 current_app.logger.info("Usuario %s editado por %s", usuario.email, current_user.email)
                 flash(f"Usuario {usuario.nombre} actualizado correctamente.", "success")
                 return redirect(url_for("admin.usuarios"))
-    return render_template("admin/usuario_form.html", form=form, usuario=usuario, ROLES=ROLES)
+    return render_template(
+        "admin/usuario_form.html",
+        form=form,
+        usuario=usuario,
+        ROLES=ROLES,
+        permisos_sistema=PERMISOS_SISTEMA,
+        permisos_defecto_rol=PERMISOS_DEFECTO_POR_ROL,
+    )
 
 
 # ---------------------------------------------------------------------------

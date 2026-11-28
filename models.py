@@ -9,6 +9,7 @@ Convenciones:
 """
 
 import hashlib
+import json
 import uuid
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
@@ -107,6 +108,68 @@ ROLES = {
 }
 ROLES_TODOS = tuple(ROLES.keys())
 
+PERMISOS_SISTEMA = [
+    {
+        "categoria": "Ventas & Facturación",
+        "icono": "bi-cart-check-fill",
+        "color": "#16a34a",
+        "modulos": [
+            {"clave": "pos", "nombre": "Punto de Venta (POS)", "descripcion": "Terminal de cobro rápido, facturación y medios de pago"},
+            {"clave": "caja", "nombre": "Gestión de Caja", "descripcion": "Apertura, arqueo y cierre del turno de caja"},
+        ]
+    },
+    {
+        "categoria": "Clínica & Pacientes",
+        "icono": "bi-journal-medical",
+        "color": "#dc2626",
+        "modulos": [
+            {"clave": "historias", "nombre": "Historias Clínicas", "descripcion": "Consultas SOAP, diagnósticos, recetas y evolución"},
+            {"clave": "controles", "nombre": "Consultas y Controles", "descripcion": "Seguimiento médico y controles agendados"},
+            {"clave": "mascotas", "nombre": "Mascotas (Pacientes)", "descripcion": "Fichas de pacientes, línea de tiempo y pesos"},
+            {"clave": "tutores", "nombre": "Tutores (Clientes)", "descripcion": "Directorio de propietarios y contacto por WhatsApp"},
+            {"clave": "agenda", "nombre": "Agenda Médica", "descripcion": "Programación de consultas, vacunación y cirugías"},
+            {"clave": "consentimientos", "nombre": "Consentimientos", "descripcion": "Emisión médico-legal y firmas electrónicas"},
+            {"clave": "certificados", "nombre": "Certificados de Salud", "descripcion": "Certificados nacionales y de viaje"},
+        ]
+    },
+    {
+        "categoria": "Estética & Peluquería",
+        "icono": "bi-scissors",
+        "color": "#0d9488",
+        "modulos": [
+            {"clave": "spa", "nombre": "Spa & Grooming", "descripcion": "Turnos de peluquería, fotos Antes/Después y avisos de recogida"},
+        ]
+    },
+    {
+        "categoria": "Inventario & Stock",
+        "icono": "bi-box-seam-fill",
+        "color": "#2563eb",
+        "modulos": [
+            {"clave": "inventario", "nombre": "Inventario y Productos", "descripcion": "Productos, variantes, stock, lotes y kardex"},
+        ]
+    },
+    {
+        "categoria": "Finanzas & Reportes (Avanzado)",
+        "icono": "bi-graph-up-arrow",
+        "color": "#7c3aed",
+        "modulos": [
+            {"clave": "reportes", "nombre": "Reportes & Métricas", "descripcion": "Métricas financieras, rendimiento y ventas ejecutivas"},
+            {"clave": "gastos", "nombre": "Registro de Gastos", "descripcion": "Gastos operativos de la clínica"},
+            {"clave": "cuentas_por_pagar", "nombre": "Cuentas por Pagar", "descripcion": "Control de créditos y facturas de proveedores"},
+            {"clave": "proveedores", "nombre": "Proveedores", "descripcion": "Directorio de proveedores y compras"},
+        ]
+    }
+]
+
+PERMISOS_DEFECTO_POR_ROL = {
+    "admin": [m["clave"] for cat in PERMISOS_SISTEMA for m in cat["modulos"]],
+    "veterinario": ["historias", "controles", "mascotas", "tutores", "agenda", "consentimientos", "certificados"],
+    "auxiliar": ["pos", "caja", "mascotas", "tutores", "agenda", "spa", "consentimientos", "inventario"],
+    "cajero": ["pos", "caja", "mascotas", "tutores", "inventario"],
+    "groomer": ["spa", "mascotas", "tutores"],
+    "recepcion": ["mascotas", "tutores", "agenda", "consentimientos", "pos", "caja", "spa"]
+}
+
 
 class Usuario(UserMixin, BaseModel):
     __tablename__ = "usuarios"
@@ -121,6 +184,7 @@ class Usuario(UserMixin, BaseModel):
     titulo_profesional = db.Column(db.String(150), default="Médica veterinaria")
     especialidad = db.Column(db.String(150), default="Dpl. Dermatología de pequeñas especies")
     firma_digital = db.Column(db.String(255))
+    permisos_json = db.Column(db.Text, nullable=True, default="{}")
     activo = db.Column(db.Boolean, nullable=False, default=True)
     fecha_registro = db.Column(db.DateTime(timezone=True), nullable=False, default=obtener_hora_bogota)
     ultimo_acceso = db.Column(db.DateTime(timezone=True))
@@ -148,6 +212,48 @@ class Usuario(UserMixin, BaseModel):
 
     def verificar_password(self, password: str) -> bool:
         return check_password_hash(self.password_hash, password or "")
+
+    @property
+    def permisos(self) -> dict:
+        if not self.permisos_json:
+            return {}
+        try:
+            val = json.loads(self.permisos_json)
+            return val if isinstance(val, dict) else {}
+        except Exception:
+            return {}
+
+    @permisos.setter
+    def permisos(self, valor) -> None:
+        if isinstance(valor, dict):
+            self.permisos_json = json.dumps(valor)
+        elif isinstance(valor, (list, set)):
+            self.permisos_json = json.dumps({k: True for k in valor})
+        elif isinstance(valor, str):
+            self.permisos_json = valor
+        else:
+            self.permisos_json = "{}"
+
+    def tiene_permiso(self, clave_modulo: str) -> bool:
+        """Determina si el usuario tiene permiso para un módulo específico.
+        1. Administrador siempre tiene acceso a todo.
+        2. Si tiene configuración explícita en permisos_json, se respeta ese valor.
+        3. Si no hay configuración explícita, se evalúan los permisos por defecto de su rol.
+        """
+        if self.es_admin:
+            return True
+        perms = self.permisos
+        if perms and clave_modulo in perms:
+            return bool(perms[clave_modulo])
+        return clave_modulo in PERMISOS_DEFECTO_POR_ROL.get(self.rol, [])
+
+    def contar_permisos_activos(self) -> int:
+        if self.es_admin:
+            return sum(len(cat["modulos"]) for cat in PERMISOS_SISTEMA)
+        perms = self.permisos
+        if perms:
+            return sum(1 for v in perms.values() if v)
+        return len(PERMISOS_DEFECTO_POR_ROL.get(self.rol, []))
 
     def tiene_rol(self, *roles) -> bool:
         return self.rol in roles

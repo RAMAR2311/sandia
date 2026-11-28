@@ -172,6 +172,15 @@ def create_app(config_override: dict | None = None) -> Flask:
     _registrar_comandos(app)
 
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
+
+    with app.app_context():
+        try:
+            from sqlalchemy import text
+            db.session.execute(text("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permisos_json TEXT DEFAULT '{}'"))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
     return app
 
 
@@ -282,7 +291,7 @@ def _registrar_plantillas(app: Flask) -> None:
             "ESPECIES": ESPECIES,
             "SEXOS": SEXOS,
             "TAMANOS": TAMANOS,
-            "modulos_menu": modulos_para(rol) if rol else [],
+            "modulos_menu": modulos_para(rol, usuario=current_user) if (current_user and current_user.is_authenticated) else [],
         }
 
     @app.context_processor
