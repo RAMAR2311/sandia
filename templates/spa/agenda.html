@@ -280,6 +280,15 @@
 
         <!-- Acciones Directas con Altura y Estilo Uniforme (32px) -->
         <div class="d-flex align-items-center gap-2 mt-1 flex-wrap">
+          {% if c.estado == 'listo_recogida' and not c.venta_id %}
+            <a href="{{ url_for('pos.terminal', cita_spa_id=c.id) }}" 
+               class="btn btn-sm btn-outline-success rounded-pill px-3 py-1 fw-semibold shadow-xs d-inline-flex align-items-center gap-1"
+               style="font-size: 0.8rem; height: 32px;" title="Cobrar el servicio en POS">
+              <i class="bi bi-cart-check"></i>
+              <span>Cobrar</span>
+            </a>
+          {% endif %}
+
           {% if c.estado == 'listo_recogida' and c.enlace_whatsapp %}
             <a href="{{ c.enlace_whatsapp }}" target="_blank" rel="noopener" 
                class="btn btn-sm btn-success rounded-pill px-3 py-1 fw-semibold shadow-xs d-inline-flex align-items-center gap-1"

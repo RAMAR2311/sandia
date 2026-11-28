@@ -302,7 +302,7 @@ def abrir_caja():
 def editar_base_caja():
     """Permite corregir el monto de base inicial del turno de caja activo."""
     turno_activo = obtener_turno_activo(current_user.id)
-    if not turno_activo and current_user.rol in ("admin", "cajero", "veterinario"):
+    if not turno_activo and current_user.rol in ("admin", "cajero", "veterinario", "auxiliar", "recepcion"):
         turno_activo = obtener_cualquier_turno_activo()
 
     if not turno_activo:
@@ -335,7 +335,7 @@ def editar_base_caja():
 @caja_required
 def cerrar_caja():
     turno_activo = obtener_turno_activo(current_user.id)
-    if not turno_activo and current_user.rol in ("admin", "cajero", "veterinario"):
+    if not turno_activo and current_user.rol in ("admin", "cajero", "veterinario", "auxiliar", "recepcion"):
         turno_activo = obtener_cualquier_turno_activo()
 
     if not turno_activo:
@@ -410,6 +410,8 @@ def cerrar_caja():
 @caja_required
 def terminal():
     turno_activo = obtener_turno_activo(current_user.id)
+    if not turno_activo:
+        turno_activo = obtener_cualquier_turno_activo()
     if not turno_activo:
         flash("Debes abrir la caja antes de ingresar a la terminal de ventas.", "warning")
         return redirect(url_for("pos.caja_estado"))
@@ -503,6 +505,8 @@ def terminal():
 @caja_required
 def procesar_venta():
     turno_activo = obtener_turno_activo(current_user.id)
+    if not turno_activo:
+        turno_activo = obtener_cualquier_turno_activo()
     if not turno_activo:
         return jsonify(error="Debes tener un turno de caja abierto para registrar ventas."), 400
 

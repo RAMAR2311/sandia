@@ -443,7 +443,7 @@ def index():
                 .where(TurnoCaja.usuario_id == current_user.id, TurnoCaja.estado.in_(("abierta", "abierto")))
                 .order_by(TurnoCaja.fecha_apertura.desc())
             ).scalars().first()
-            if not turno and current_user.rol in ("admin", "cajero"):
+            if not turno and current_user.rol in ("admin", "cajero", "auxiliar", "recepcion", "veterinario"):
                 turno = db.session.execute(
                     select(TurnoCaja)
                     .where(TurnoCaja.estado.in_(("abierta", "abierto")))

@@ -497,10 +497,7 @@ def detalle(mascota_id):
     ]
     fotos_spa = db.session.execute(
         select(CitaSpa)
-        .where(
-            CitaSpa.mascota_id == mascota.id,
-            (CitaSpa.foto_ingreso.is_not(None) | CitaSpa.foto_salida.is_not(None))
-        )
+        .where(CitaSpa.mascota_id == mascota.id)
         .options(
             selectinload(CitaSpa.servicio_spa),
             selectinload(CitaSpa.groomer)

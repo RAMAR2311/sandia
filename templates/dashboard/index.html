@@ -627,6 +627,18 @@
                     <i class="bi bi-cart-check me-0.5"></i>Cobrar
                   </a>
                   {% endif %}
+
+                  {% if cita.enlace_whatsapp %}
+                  <a href="{{ cita.enlace_whatsapp }}" target="_blank" rel="noopener"
+                     class="btn btn-xs {% if cita.notificado_whatsapp %}btn-outline-success border-success-subtle bg-success-subtle text-success-emphasis{% else %}text-white fw-bold shadow-xs{% endif %} rounded-pill px-2.5 py-1"
+                     style="{% if not cita.notificado_whatsapp %}background-color: #25D366;{% endif %} font-size: 0.75rem;"
+                     title="Avisar al tutor por WhatsApp que su mascota está lista para recogida"
+                     onclick="marcarNotificadoDashboard(this, {{ cita.id }})">
+                    <i class="bi bi-whatsapp me-0.5"></i>
+                    <span class="btn-avisar-text">{% if cita.notificado_whatsapp %}Avisado ✓{% else %}Avisar{% endif %}</span>
+                  </a>
+                  {% endif %}
+
                   <form method="post" action="{{ url_for('spa.cita_cambiar_estado', id=cita.id) }}" class="m-0" onsubmit="return confirm('{% if not cita.venta_id %}⚠️ Nota: Esta cita aún figura sin pagar en POS. {% endif %}¿Confirmas la entrega de {{ cita.mascota.nombre }} a su tutor?')">
                     {{ form_csrf.csrf_token }}
                     <input type="hidden" name="estado" value="entregado">
@@ -727,15 +739,21 @@
 
               <!-- Acciones Miniatura -->
               <div class="d-flex align-items-center gap-1 flex-shrink-0 ms-auto ms-md-0">
-                {% if item.wa_url %}
-                <a href="{{ item.wa_url }}" target="_blank" class="btn btn-sm text-white fw-bold shadow-xs py-1 px-2.5 rounded-pill" style="background-color: #25D366; font-size: 0.75rem;" title="Enviar WhatsApp de aviso de recogida">
-                  <i class="bi bi-whatsapp me-1"></i>Avisar
-                </a>
-                {% endif %}
-
                 {% if not item.pagado %}
                 <a href="{{ url_for('pos.terminal', cita_spa_id=item.cita.id) }}" class="btn btn-sm btn-outline-success fw-bold shadow-xs py-1 px-2.5 rounded-pill" style="font-size: 0.75rem;" title="Cobrar el servicio en POS">
                   <i class="bi bi-cart-check me-1"></i>Cobrar
+                </a>
+                {% endif %}
+
+                {% set url_aviso = item.cita.enlace_whatsapp or item.wa_url %}
+                {% if url_aviso %}
+                <a href="{{ url_aviso }}" target="_blank" rel="noopener"
+                   class="btn btn-sm {% if item.cita.notificado_whatsapp %}btn-outline-success border-success-subtle bg-success-subtle text-success-emphasis{% else %}text-white fw-bold shadow-xs{% endif %} py-1 px-2.5 rounded-pill"
+                   style="{% if not item.cita.notificado_whatsapp %}background-color: #25D366;{% endif %} font-size: 0.75rem;"
+                   title="Enviar WhatsApp de aviso de recogida"
+                   onclick="marcarNotificadoDashboard(this, {{ item.cita.id }})">
+                  <i class="bi bi-whatsapp me-1"></i>
+                  <span class="btn-avisar-text">{% if item.cita.notificado_whatsapp %}Avisado ✓{% else %}Avisar{% endif %}</span>
                 </a>
                 {% endif %}
                 <form method="post" action="{{ url_for('spa.cita_cambiar_estado', id=item.cita.id) }}" class="m-0" onsubmit="return confirm('{% if not item.pagado %}⚠️ Nota: Esta cita aún figura sin pagar en POS. {% endif %}¿Confirmas la entrega de {{ item.cita.mascota.nombre }} a su tutor?')">
@@ -1145,6 +1163,26 @@
         sinModulos.classList.toggle('d-none', visibles > 0);
       }
     });
+  }
+
+  async function marcarNotificadoDashboard(btn, citaId) {
+    try {
+      const metaCsrf = document.querySelector('meta[name="csrf-token"]');
+      const csrfToken = metaCsrf ? metaCsrf.content : '';
+      if (btn) {
+        const textSpan = btn.querySelector('.btn-avisar-text');
+        if (textSpan) textSpan.textContent = 'Avisado ✓';
+        btn.classList.remove('text-white', 'shadow-xs');
+        btn.classList.add('btn-outline-success', 'border-success-subtle', 'bg-success-subtle', 'text-success-emphasis');
+        btn.style.backgroundColor = '';
+      }
+      await fetch(`/spa/cita/${citaId}/notificado-wa`, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrfToken }
+      });
+    } catch (e) {
+      console.error('Error al registrar aviso por WhatsApp:', e);
+    }
   }
 </script>
 {% endblock %}
