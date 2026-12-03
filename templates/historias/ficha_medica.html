@@ -1,3 +1,4 @@
+
 {% extends "base.html" %}
 {% from "_macros.html" import avatar_mascota, boton_whatsapp %}
 {% block titulo %}Ficha Médica de {{ mascota.nombre }} · {{ clinica.nombre if clinica and clinica.nombre else 'Sandía' }}{% endblock %}
@@ -469,7 +470,7 @@
                         {% if c.plan_tratamiento %}<div class="soap-seccion soap-seccion--p small mb-1.5"><strong class="text-danger">Plan (P):</strong> {{ c.plan_tratamiento }}</div>{% endif %}
                       </div>
 
-                      {% if c.receta_medica %}
+                      {% if c.tiene_receta %}
                       <div class="bg-white p-3 rounded-3 border border-danger border-opacity-25 shadow-2xs mt-2.5">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2 pb-2 border-bottom border-danger border-opacity-10">
                           <div class="d-flex align-items-center gap-2">
@@ -489,14 +490,37 @@
                             {% endif %}
                             <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill fw-bold px-2 py-1 btn-abrir-editar-formula"
                                     data-id="{{ c.id }}"
-                                    data-receta="{{ c.receta_medica }}"
+                                    data-receta="{{ c.receta_medica or '' }}"
                                     title="Editar prescripción de medicamentos"
                                     style="font-size: 0.75rem;">
                               <i class="bi bi-pencil-square me-1"></i> Editar
                             </button>
                           </div>
                         </div>
+                        {% if c.items_receta %}
+                        <div class="d-flex flex-column gap-2 p-2.5 rounded-2" style="background: #fffdfd; border-left: 3px solid #e11d48;">
+                          {% set romanos = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'] %}
+                          {% for item in c.items_receta %}
+                          <div>
+                            <div class="fw-bold" style="color: #1F2937; font-size: 0.86rem;">
+                              <span class="text-danger me-1">{{ romanos[loop.index0] if loop.index0 < romanos|length else loop.index }}.</span>{{ item.medicamento }}
+                            </div>
+                            {% if item.uso %}
+                            <div class="small text-secondary ps-2" style="font-size: 0.82rem; white-space: pre-wrap;">
+                              <strong style="color: #BE123C;">USO:</strong> {{ item.uso }}
+                            </div>
+                            {% endif %}
+                          </div>
+                          {% endfor %}
+                          {% if c.recomendaciones_receta %}
+                          <div class="pt-1.5 mt-1 border-top small text-secondary" style="font-size: 0.8rem;">
+                            <strong class="text-dark">Recomendaciones:</strong> {{ c.recomendaciones_receta }}
+                          </div>
+                          {% endif %}
+                        </div>
+                        {% else %}
                         <div class="text-dark font-monospace p-2.5 rounded-2" style="font-size: 0.86rem; white-space: pre-wrap; line-height: 1.55; background: #fffdfd; border-left: 3px solid #e11d48;">{{ c.receta_medica }}</div>
+                        {% endif %}
                       </div>
                       {% endif %}
                     {% elif ev.tipo == 'control' %}
@@ -788,7 +812,7 @@
                         <strong class="text-danger">Plan (P):</strong> {{ c.plan_tratamiento }}
                       </div>
 
-                      {% if c.receta_medica %}
+                      {% if c.tiene_receta %}
                       <div class="bg-white p-2.5 rounded-3 border border-danger-subtle small mt-2">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1.5">
                           <strong class="text-danger"><i class="bi bi-prescription2 me-1"></i>Fórmula Médica (Rx):</strong>
@@ -796,7 +820,25 @@
                             <i class="bi bi-file-earmark-pdf me-1"></i>Fórmula PDF
                           </a>
                         </div>
+                        {% if c.items_receta %}
+                        <div class="d-flex flex-column gap-1.5">
+                          {% set romanos = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'] %}
+                          {% for item in c.items_receta %}
+                          <div>
+                            <div class="fw-bold text-dark" style="font-size: 0.84rem;">
+                              <span class="text-danger me-1">{{ romanos[loop.index0] if loop.index0 < romanos|length else loop.index }}.</span>{{ item.medicamento }}
+                            </div>
+                            {% if item.uso %}
+                            <div class="text-secondary ps-2" style="font-size: 0.8rem; white-space: pre-wrap;">
+                              <strong style="color: #BE123C;">USO:</strong> {{ item.uso }}
+                            </div>
+                            {% endif %}
+                          </div>
+                          {% endfor %}
+                        </div>
+                        {% else %}
                         <div class="text-dark font-monospace" style="font-size: 0.82rem; white-space: pre-wrap;">{{ c.receta_medica }}</div>
+                        {% endif %}
                       </div>
                       {% endif %}
                     </div>

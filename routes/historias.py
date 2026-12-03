@@ -3,6 +3,7 @@ import json
 import uuid
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
+from itertools import zip_longest
 
 import pandas as pd
 from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, send_file, url_for
@@ -274,7 +275,7 @@ def _construir_eventos_generales(mascota, hospitalizaciones, cirugias, examenes,
 
     # 1. Consultas SOAP y Fórmulas Médicas (Rx)
     for c in getattr(mascota, "consultas", []):
-        has_receta = bool(c.receta_medica and c.receta_medica.strip())
+        has_receta = getattr(c, "tiene_receta", bool(c.receta_medica and c.receta_medica.strip()))
         motivo_lower = (c.motivo_consulta or "").lower()
         es_formula_directa = (
             ("fórmula" in motivo_lower or "formula" in motivo_lower or "receta" in motivo_lower or "prescripción" in motivo_lower or "prescripcion" in motivo_lower)
@@ -804,6 +805,244 @@ SISTEMAS_MEDICOS_CATALOGO = [
 ]
 
 
+def _a_romano_formula(num: int) -> str:
+    """Convierte entero a notación romana (I, II, III...) para recetas."""
+    val = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+    syb = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
+    res = ""
+    i = 0
+    n = int(num)
+    while n > 0 and i < len(val):
+        for _ in range(n // val[i]):
+            res += syb[i]
+            n -= val[i]
+        i += 1
+    return res or str(num)
+
+
+def procesar_formula_desde_form(form_data, consulta_actual=None) -> tuple[str | None, str | None]:
+    """Helper unificado (Crear y Editar Consulta) para procesar la Fórmula Médica (Rx).
+    Lee directamente los arreglos HTML nativos (`formula_medicamento[]`, `formula_uso[]`,
+    `formula_observaciones`) sin depender frágilmente de eventos JS `submit`.
+    Devuelve `(receta_medica_txt, receta_items_json_str)`.
+    """
+    tiene_campos_nativos = (
+        "formula_medicamento[]" in form_data
+        or "formula_uso[]" in form_data
+        or "med_nombre[]" in form_data
+        or "med_uso[]" in form_data
+        or "formula_observaciones" in form_data
+        or "recomendaciones_receta" in form_data
+    )
+
+    if tiene_campos_nativos:
+        meds_raw = form_data.getlist("formula_medicamento[]") if "formula_medicamento[]" in form_data else form_data.getlist("med_nombre[]")
+        usos_raw = form_data.getlist("formula_uso[]") if "formula_uso[]" in form_data else form_data.getlist("med_uso[]")
+        obs = (form_data.get("formula_observaciones") or form_data.get("recomendaciones_receta") or "").strip()
+
+        items = []
+        text_lines = []
+        for med_raw, uso_raw in zip_longest(meds_raw, usos_raw, fillvalue=""):
+            med = (med_raw or "").strip()
+            uso = (uso_raw or "").strip()
+            if not med and not uso:
+                continue
+            items.append({"medicamento": med, "uso": uso})
+            rom = _a_romano_formula(len(items))
+            if med and uso:
+                text_lines.append(f"{rom}. {med}\nUSO: {uso}")
+            elif med:
+                text_lines.append(f"{rom}. {med}")
+            else:
+                text_lines.append(f"{rom}.\nUSO: {uso}")
+
+        if items or obs:
+            payload_json = json.dumps(
+                {"items": items, "recomendaciones": obs},
+                ensure_ascii=False,
+            )
+            if text_lines:
+                receta_txt = "\n\n".join(text_lines)
+                if obs:
+                    receta_txt += f"\n\nRecomendaciones:\n{obs}"
+            else:
+                receta_txt = f"Recomendaciones:\n{obs}"
+            return receta_txt, payload_json
+
+        # Si el usuario envió las casillas vacías explícitamente, limpiar la fórmula
+        return None, None
+
+    # Fallback para envíos parciales o clientes que envían JSON / texto directo
+    json_raw = (form_data.get("receta_items_json") or "").strip()
+    if json_raw and json_raw not in ("", "{}"):
+        try:
+            parsed = json.loads(json_raw)
+            if isinstance(parsed, dict):
+                items_p = [
+                    {"medicamento": (it.get("medicamento") or "").strip(), "uso": (it.get("uso") or "").strip()}
+                    for it in (parsed.get("items") or [])
+                    if isinstance(it, dict) and ((it.get("medicamento") or "").strip() or (it.get("uso") or "").strip())
+                ]
+                obs_p = (parsed.get("recomendaciones") or "").strip()
+                if items_p or obs_p:
+                    lines = []
+                    for idx, it in enumerate(items_p):
+                        rom = _a_romano_formula(idx + 1)
+                        lines.append(f"{rom}. {it['medicamento']}\nUSO: {it['uso']}" if it["uso"] else f"{rom}. {it['medicamento']}")
+                    txt = "\n\n".join(lines)
+                    if obs_p:
+                        txt = f"{txt}\n\nRecomendaciones:\n{obs_p}" if txt else f"Recomendaciones:\n{obs_p}"
+                    return txt, json.dumps({"items": items_p, "recomendaciones": obs_p}, ensure_ascii=False)
+        except Exception:
+            pass
+
+    if "receta_medica" in form_data:
+        receta_txt = (form_data.get("receta_medica") or "").strip()
+        if receta_txt:
+            if consulta_actual and (consulta_actual.receta_medica or "").strip() == receta_txt:
+                return receta_txt, consulta_actual.receta_items_json
+            return receta_txt, None
+
+    # Si no se enviaron campos de fórmula en una edición parcial, conservar la existente
+    if consulta_actual is not None:
+        return consulta_actual.receta_medica, consulta_actual.receta_items_json
+
+    return None, None
+
+
+def _inferir_categoria_examen(tipo_ex: str) -> str:
+    t_lower = (tipo_ex or "").lower()
+    if any(w in t_lower for w in ("ecograf", "ultrason")):
+        return "ecografia"
+    if any(w in t_lower for w in ("radiograf", "rayos", "rx")):
+        return "radiografia"
+    if any(w in t_lower for w in ("cardio", "electro", "ecg")):
+        return "cardiologia"
+    return "laboratorio"
+
+
+def procesar_examenes_consulta(consulta, mascota, form_data, usuario_id: int) -> int:
+    """Sincroniza exámenes de control/laboratorio al crear o editar una consulta sin duplicar ni perder registros."""
+    # 1. Eliminación explícita (solo si el usuario pulsó 'Quitar' en un examen pendiente existente)
+    eliminar_raw = (form_data.get("examenes_eliminar_ids") or "").strip()
+    if eliminar_raw:
+        for id_str in eliminar_raw.split(","):
+            id_str = id_str.strip()
+            if not id_str.isdigit():
+                continue
+            ex_del = db.session.get(ExamenLaboratorio, int(id_str))
+            if ex_del and ex_del.consulta_id == consulta.id and ex_del.estado == "solicitado":
+                if ex_del.fecha_programada:
+                    cita_del = db.session.execute(
+                        select(Cita).where(
+                            Cita.mascota_id == mascota.id,
+                            Cita.tipo == "examen",
+                            Cita.estado == "programada",
+                            Cita.motivo == f"Examen: {ex_del.tipo_examen}",
+                            Cita.fecha_hora == ex_del.fecha_programada,
+                        )
+                    ).scalars().first()
+                    if cita_del:
+                        db.session.delete(cita_del)
+                db.session.delete(ex_del)
+
+    examenes_id = form_data.getlist("examenes_id[]")
+    examenes_tipo = form_data.getlist("examenes_tipo[]")
+    examenes_fecha = form_data.getlist("examenes_fecha[]")
+    examenes_obs = form_data.getlist("examenes_obs[]")
+
+    if not examenes_tipo:
+        return 0
+
+    nuevos_creados = 0
+    for ex_id_str, tipo_ex, f_str, obs_ex in zip_longest(examenes_id, examenes_tipo, examenes_fecha, examenes_obs, fillvalue=""):
+        tipo_ex = (tipo_ex or "").strip()
+        if not tipo_ex:
+            continue
+
+        dt_examen = None
+        if f_str and f_str.strip():
+            try:
+                dt = datetime.fromisoformat(f_str.strip())
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=ZONA_BOGOTA)
+                dt_examen = dt
+            except Exception:
+                dt_examen = None
+        if not dt_examen:
+            dt_examen = datetime.combine(hoy_bogota() + timedelta(days=20), time(9, 0), tzinfo=ZONA_BOGOTA)
+
+        cat = _inferir_categoria_examen(tipo_ex)
+        obs_clean = (obs_ex or "").strip() or None
+
+        ex_id_str = (ex_id_str or "").strip()
+        if ex_id_str.isdigit():
+            ex_existente = db.session.get(ExamenLaboratorio, int(ex_id_str))
+            if ex_existente and ex_existente.consulta_id == consulta.id:
+                old_tipo = ex_existente.tipo_examen
+                old_fecha = ex_existente.fecha_programada or ex_existente.fecha_toma
+                ex_existente.categoria = cat
+                ex_existente.tipo_examen = tipo_ex
+                ex_existente.fecha_toma = dt_examen
+                ex_existente.fecha_programada = dt_examen
+                ex_existente.observaciones = obs_clean
+
+                cita_existente = db.session.execute(
+                    select(Cita).where(
+                        Cita.mascota_id == mascota.id,
+                        Cita.tipo == "examen",
+                        Cita.motivo == f"Examen: {old_tipo}",
+                        Cita.fecha_hora == old_fecha,
+                    )
+                ).scalars().first()
+                if cita_existente:
+                    cita_existente.fecha_hora = dt_examen
+                    cita_existente.motivo = f"Examen: {tipo_ex}"
+                    cita_existente.notas = f"Examen programado desde consulta #{consulta.id:04d}." + (f" Indicaciones: {obs_clean}" if obs_clean else "")
+                continue
+
+        # Verificar que no exista un duplicado exacto en la misma consulta
+        duplicado = db.session.execute(
+            select(ExamenLaboratorio).where(
+                ExamenLaboratorio.consulta_id == consulta.id,
+                ExamenLaboratorio.tipo_examen == tipo_ex,
+                ExamenLaboratorio.fecha_programada == dt_examen,
+            )
+        ).scalars().first()
+        if duplicado:
+            continue
+
+        examen = ExamenLaboratorio(
+            mascota_id=mascota.id,
+            consulta_id=consulta.id,
+            solicitado_por_id=usuario_id,
+            categoria=cat,
+            tipo_examen=tipo_ex,
+            fecha_toma=dt_examen,
+            fecha_programada=dt_examen,
+            observaciones=obs_clean,
+            estado="solicitado",
+        )
+        db.session.add(examen)
+
+        cita_examen = Cita(
+            mascota_id=mascota.id,
+            tutor_id=mascota.tutor_id,
+            profesional_id=usuario_id,
+            tipo="examen",
+            fecha_hora=dt_examen,
+            duracion_minutos=30,
+            estado="programada",
+            motivo=f"Examen: {tipo_ex}",
+            notas=f"Examen programado desde consulta #{consulta.id:04d}." + (f" Indicaciones: {obs_clean}" if obs_clean else ""),
+            creado_por_id=usuario_id,
+        )
+        db.session.add(cita_examen)
+        nuevos_creados += 1
+
+    return nuevos_creados
+
+
 @bp.route("/mascota/<int:mascota_id>/consulta/nueva", methods=["GET", "POST"])
 @login_required
 @clinico_required
@@ -860,6 +1099,7 @@ def consulta_nueva(mascota_id: int):
 
         try:
             fecha_consulta = form.fecha_hora.data if form.fecha_hora.data else obtener_hora_bogota()
+            receta_txt, receta_json = procesar_formula_desde_form(request.form)
             consulta = ConsultaMedica(
                 mascota_id=mascota.id,
                 tutor_id=mascota.tutor_id,
@@ -882,8 +1122,8 @@ def consulta_nueva(mascota_id: int):
                 examen_sistemas=form.examen_sistemas.data.strip() if form.examen_sistemas.data else None,
                 diagnostico=form.diagnostico.data.strip(),
                 plan_tratamiento=form.plan_tratamiento.data.strip(),
-                receta_medica=form.receta_medica.data.strip() if form.receta_medica.data else None,
-                receta_items_json=request.form.get("receta_items_json").strip() if request.form.get("receta_items_json") and request.form.get("receta_items_json").strip() not in ("", "{}") else None,
+                receta_medica=receta_txt,
+                receta_items_json=receta_json,
                 observaciones=form.observaciones.data.strip() if form.observaciones.data else None,
                 creado_por_id=current_user.id,
             )
@@ -922,67 +1162,7 @@ def consulta_nueva(mascota_id: int):
                 db.session.add(control_creado)
 
             # Agendar exámenes de control / laboratorio si fueron solicitados
-            examenes_tipo = request.form.getlist("examenes_tipo[]")
-            examenes_fecha = request.form.getlist("examenes_fecha[]")
-            examenes_obs = request.form.getlist("examenes_obs[]")
-            total_examenes_creados = 0
-
-            for tipo_ex, f_str, obs_ex in zip(examenes_tipo, examenes_fecha, examenes_obs):
-                tipo_ex = (tipo_ex or "").strip()
-                if not tipo_ex:
-                    continue
-                dt_examen = None
-                if f_str and f_str.strip():
-                    try:
-                        dt = datetime.fromisoformat(f_str.strip())
-                        if dt.tzinfo is None:
-                            dt = dt.replace(tzinfo=ZONA_BOGOTA)
-                        dt_examen = dt
-                    except Exception:
-                        pass
-                if not dt_examen:
-                    dt_examen = datetime.combine(hoy_bogota() + timedelta(days=20), time(9, 0), tzinfo=ZONA_BOGOTA)
-
-                cat = "laboratorio"
-                t_lower = tipo_ex.lower()
-                if any(w in t_lower for w in ("ecograf", "ultrason")):
-                    cat = "ecografia"
-                elif any(w in t_lower for w in ("radiograf", "rayos", "rx")):
-                    cat = "radiografia"
-                elif any(w in t_lower for w in ("cardio", "electro", "ecg")):
-                    cat = "cardiologia"
-
-                obs_clean = (obs_ex or "").strip() or None
-
-                # 1. Registro de ExamenLaboratorio (estado solicitado)
-                examen = ExamenLaboratorio(
-                    mascota_id=mascota.id,
-                    consulta_id=consulta.id,
-                    solicitado_por_id=current_user.id,
-                    categoria=cat,
-                    tipo_examen=tipo_ex,
-                    fecha_toma=dt_examen,
-                    fecha_programada=dt_examen,
-                    observaciones=obs_clean,
-                    estado="solicitado",
-                )
-                db.session.add(examen)
-
-                # 2. Cita en agenda general médica (tipo="examen")
-                cita_examen = Cita(
-                    mascota_id=mascota.id,
-                    tutor_id=mascota.tutor_id,
-                    profesional_id=current_user.id,
-                    tipo="examen",
-                    fecha_hora=dt_examen,
-                    duracion_minutos=30,
-                    estado="programada",
-                    motivo=f"Examen: {tipo_ex}",
-                    notas=f"Examen programado desde consulta #{consulta.id:04d}." + (f" Indicaciones: {obs_clean}" if obs_clean else ""),
-                    creado_por_id=current_user.id,
-                )
-                db.session.add(cita_examen)
-                total_examenes_creados += 1
+            total_examenes_creados = procesar_examenes_consulta(consulta, mascota, request.form, current_user.id)
 
             db.session.commit()
             if control_creado and total_examenes_creados > 0:
@@ -1029,6 +1209,7 @@ def consulta_editar(id: int):
             selectinload(ConsultaMedica.tutor),
             selectinload(ConsultaMedica.veterinario),
             selectinload(ConsultaMedica.controles_asociados),
+            selectinload(ConsultaMedica.examenes_asociados),
         )
     ).scalar_one_or_none()
     if not consulta:
@@ -1080,10 +1261,9 @@ def consulta_editar(id: int):
             consulta.examen_sistemas = form.examen_sistemas.data.strip() if form.examen_sistemas.data else None
             consulta.diagnostico = form.diagnostico.data.strip()
             consulta.plan_tratamiento = form.plan_tratamiento.data.strip()
-            consulta.receta_medica = form.receta_medica.data.strip() if form.receta_medica.data else None
-            receta_items_json_val = request.form.get("receta_items_json")
-            if receta_items_json_val and receta_items_json_val.strip() and receta_items_json_val.strip() not in ("", "{}"):
-                consulta.receta_items_json = receta_items_json_val.strip()
+            receta_txt, receta_json = procesar_formula_desde_form(request.form, consulta_actual=consulta)
+            consulta.receta_medica = receta_txt
+            consulta.receta_items_json = receta_json
             consulta.observaciones = form.observaciones.data.strip() if form.observaciones.data else None
 
             # Actualizar alimentación en el perfil si cambió
@@ -1121,64 +1301,8 @@ def consulta_editar(id: int):
                     )
                     db.session.add(nuevo_ctl)
 
-            # Agendar exámenes adicionales si fueron solicitados
-            examenes_tipo = request.form.getlist("examenes_tipo[]")
-            examenes_fecha = request.form.getlist("examenes_fecha[]")
-            examenes_obs = request.form.getlist("examenes_obs[]")
-
-            for tipo_ex, f_str, obs_ex in zip(examenes_tipo, examenes_fecha, examenes_obs):
-                tipo_ex = (tipo_ex or "").strip()
-                if not tipo_ex:
-                    continue
-                dt_examen = None
-                if f_str and f_str.strip():
-                    try:
-                        dt = datetime.fromisoformat(f_str.strip())
-                        if dt.tzinfo is None:
-                            dt = dt.replace(tzinfo=ZONA_BOGOTA)
-                        dt_examen = dt
-                    except Exception:
-                        pass
-                if not dt_examen:
-                    dt_examen = datetime.combine(hoy_bogota() + timedelta(days=20), time(9, 0), tzinfo=ZONA_BOGOTA)
-
-                cat = "laboratorio"
-                t_lower = tipo_ex.lower()
-                if any(w in t_lower for w in ("ecograf", "ultrason")):
-                    cat = "ecografia"
-                elif any(w in t_lower for w in ("radiograf", "rayos", "rx")):
-                    cat = "radiografia"
-                elif any(w in t_lower for w in ("cardio", "electro", "ecg")):
-                    cat = "cardiologia"
-
-                obs_clean = (obs_ex or "").strip() or None
-
-                examen = ExamenLaboratorio(
-                    mascota_id=mascota.id,
-                    consulta_id=consulta.id,
-                    solicitado_por_id=current_user.id,
-                    categoria=cat,
-                    tipo_examen=tipo_ex,
-                    fecha_toma=dt_examen,
-                    fecha_programada=dt_examen,
-                    observaciones=obs_clean,
-                    estado="solicitado",
-                )
-                db.session.add(examen)
-
-                cita_examen = Cita(
-                    mascota_id=mascota.id,
-                    tutor_id=mascota.tutor_id,
-                    profesional_id=current_user.id,
-                    tipo="examen",
-                    fecha_hora=dt_examen,
-                    duracion_minutos=30,
-                    estado="programada",
-                    motivo=f"Examen: {tipo_ex}",
-                    notas=f"Examen programado desde consulta #{consulta.id:04d}." + (f" Indicaciones: {obs_clean}" if obs_clean else ""),
-                    creado_por_id=current_user.id,
-                )
-                db.session.add(cita_examen)
+            # Sincronizar exámenes de control/laboratorio sin borrar ni duplicar existentes
+            procesar_examenes_consulta(consulta, mascota, request.form, current_user.id)
 
             db.session.commit()
             flash("Consulta médica actualizada correctamente.", "success")
@@ -1658,8 +1782,13 @@ def consulta_detalle(id: int):
             selectinload(ConsultaMedica.veterinario),
             selectinload(ConsultaMedica.enmiendas).selectinload(EnmiendaConsulta.autor),
             selectinload(ConsultaMedica.controles_asociados).selectinload(ControlMedico.veterinario),
+            selectinload(ConsultaMedica.examenes_asociados),
         )
     ).scalar_one_or_none()
+
+    if not consulta:
+        flash("La consulta médica no existe.", "danger")
+        return redirect(url_for("historias.lista"))
 
     return render_template("historias/consulta_detalle.html", consulta=consulta, form_enmienda=EnmiendaConsultaForm())
 
@@ -1852,6 +1981,7 @@ def receta_documento_publico(id: int):
             selectinload(ConsultaMedica.tutor),
             selectinload(ConsultaMedica.veterinario),
             selectinload(ConsultaMedica.controles_asociados),
+            selectinload(ConsultaMedica.examenes_asociados),
         )
     ).scalar_one_or_none()
     if not consulta:
@@ -2628,11 +2758,16 @@ def formula_nueva(mascota_id: int):
             pass
 
     try:
+        receta_txt, receta_json = procesar_formula_desde_form(request.form)
+        if not receta_txt:
+            receta_txt = receta
+
         # Si se seleccionó asociar a una consulta existente
         if consulta_id and str(consulta_id).isdigit():
             c_existente = db.session.get(ConsultaMedica, int(consulta_id))
             if c_existente and c_existente.mascota_id == mascota.id:
-                c_existente.receta_medica = receta
+                c_existente.receta_medica = receta_txt
+                c_existente.receta_items_json = receta_json
                 if motivo and (not c_existente.diagnostico or c_existente.diagnostico == "Prescripción de medicamentos"):
                     c_existente.diagnostico = motivo
                 if recomendaciones and not c_existente.plan_tratamiento:
@@ -2654,7 +2789,8 @@ def formula_nueva(mascota_id: int):
             motivo_consulta=titulo_motivo,
             diagnostico=diagnostico_final,
             plan_tratamiento=plan_final,
-            receta_medica=receta,
+            receta_medica=receta_txt,
+            receta_items_json=receta_json,
             creado_por_id=current_user.id,
             fecha_registro=obtener_hora_bogota(),
         )
@@ -2684,7 +2820,13 @@ def formula_editar(id: int):
     next_url = request.form.get("next") or url_for("historias.ficha_medica", mascota_id=consulta.mascota_id, tab="general")
 
     try:
-        consulta.receta_medica = receta or None
+        if "formula_medicamento[]" in request.form or "formula_uso[]" in request.form:
+            receta_txt, receta_json = procesar_formula_desde_form(request.form, consulta_actual=consulta)
+            consulta.receta_medica = receta_txt
+            consulta.receta_items_json = receta_json
+        else:
+            consulta.receta_medica = receta or None
+            consulta.receta_items_json = None
         db.session.commit()
         flash(f"Fórmula médica de la consulta #{consulta.id:04d} actualizada exitosamente.", "success")
     except Exception:

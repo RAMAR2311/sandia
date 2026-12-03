@@ -3328,3 +3328,54 @@ html, body {
     font-size: 0.72rem;
   }
 }
+
+/* ==========================================================================
+   WIDGET VENTAS HOY (BARRA LATERAL)
+   ========================================================================== */
+.sales-sidebar-card {
+  background: linear-gradient(135deg, #FFFFFF 0%, #ECFDF5 58%, #D1FAE5 100%);
+  border: 1.5px solid #A7F3D0;
+  border-left: 4px solid #10B981;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.sales-sidebar-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(16, 185, 129, 0.16);
+  border-color: #34D399;
+}
+
+.sales-sidebar-cta {
+  display: inline-flex;
+  align-items: center;
+  background: #FFFFFF;
+  color: #059669;
+  border: 1px solid #A7F3D0;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sales-sidebar-card:hover .sales-sidebar-cta {
+  background: #10B981;
+  color: #FFFFFF;
+  border-color: #10B981;
+}
+
+.sales-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10B981;
+  display: inline-block;
+  animation: salesPulse 1.8s infinite ease-in-out;
+}
+
+@keyframes salesPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.8); }
+}

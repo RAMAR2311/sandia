@@ -177,7 +177,7 @@ def _formatear_receta_completa_html(consulta) -> str:
             num = _a_romano(idx + 1)
             med_esc = escape(med)
             if uso:
-                uso_esc = escape(uso)
+                uso_esc = escape(uso).replace("\n", "<br/>&nbsp;&nbsp;&nbsp;&nbsp;")
                 bloques_items.append(
                     f"<b><font color='#1F2937' size=9.5>{num}. {med_esc}</font></b><br/>"
                     f"&nbsp;&nbsp;&nbsp;&nbsp;<font color='#BE123C' size=8.5><b>USO:</b></font> <font color='#334155' size=8.5>{uso_esc}</font>"
@@ -913,8 +913,9 @@ def generar_pdf_receta(consulta, db_session=None) -> io.BytesIO:
     historia.append(t_receta)
     historia.append(Spacer(1, 10))
 
-    if consulta.observaciones:
-        historia.append(Paragraph(f"<b>Recomendaciones de cuidado / Recontrol:</b> {consulta.observaciones}", estilos['TextoNormal']))
+    if consulta.observaciones and consulta.observaciones.strip() != recom:
+        obs_esc = escape(consulta.observaciones.strip()).replace("\n", "<br/>")
+        historia.append(Paragraph(f"<b>Recomendaciones de cuidado / Recontrol:</b> {obs_esc}", estilos['TextoNormal']))
         historia.append(Spacer(1, 10))
 
     # 4. Firma

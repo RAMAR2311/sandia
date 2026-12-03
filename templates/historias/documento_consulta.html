@@ -262,7 +262,7 @@
       </div>
 
       <!-- Receta Médica Rx -->
-      {% if consulta.receta_medica %}
+      {% if consulta.tiene_receta %}
       <div class="rx-box shadow-xs">
         <div class="d-flex align-items-center justify-content-between mb-2 pb-2 border-bottom border-danger-subtle">
           <div class="d-flex align-items-center gap-2">
@@ -271,7 +271,30 @@
           </div>
           <span class="badge bg-danger rounded-pill">Uso Veterinario</span>
         </div>
+        {% if consulta.items_receta %}
+        <div class="bg-white p-3 rounded-3 border border-danger-subtle d-flex flex-column gap-2.5">
+          {% set romanos = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'] %}
+          {% for item in consulta.items_receta %}
+          <div>
+            <div class="fw-bold" style="color: #1F2937; font-size: 0.96rem;">
+              <span class="text-danger me-1">{{ romanos[loop.index0] if loop.index0 < romanos|length else loop.index }}.</span>{{ item.medicamento }}
+            </div>
+            {% if item.uso %}
+            <div class="small text-secondary ps-3 mt-0.5" style="white-space: pre-wrap;">
+              <strong style="color: #BE123C;">USO:</strong> {{ item.uso }}
+            </div>
+            {% endif %}
+          </div>
+          {% endfor %}
+          {% if consulta.recomendaciones_receta %}
+          <div class="pt-2 mt-1 border-top small text-secondary" style="white-space: pre-wrap;">
+            <strong class="text-dark">Recomendaciones:</strong> {{ consulta.recomendaciones_receta }}
+          </div>
+          {% endif %}
+        </div>
+        {% else %}
         <pre class="bg-white p-3 rounded-3 border border-danger-subtle font-monospace text-dark mb-0" style="white-space: pre-wrap; font-size: 0.92rem;">{{ consulta.receta_medica }}</pre>
+        {% endif %}
       </div>
       {% endif %}
 

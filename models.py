@@ -1651,8 +1651,29 @@ class ConsultaMedica(BaseModel):
         msg = f"🐾 *{clinica_nombre}* 🍉\n"
         msg += f"💊 *FÓRMULA MÉDICA VETERINARIA (Rx) #{self.id:04d}*\n\n"
         msg += f"Hola *{nombre_tutor}*, te compartimos la fórmula médica oficial de *{nombre_mascota}* ({fecha_str}):\n\n"
-        if self.receta_medica:
+        items = self.items_receta
+        if items:
+            romanos = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV"]
+            lineas_wa = []
+            for idx, it in enumerate(items):
+                med = (it.get("medicamento") or "").strip()
+                uso = (it.get("uso") or "").strip()
+                if not med and not uso:
+                    continue
+                pref = romanos[idx] if idx < len(romanos) else str(idx + 1)
+                if uso:
+                    lineas_wa.append(f"*{pref}. {med}*\n   _USO:_ {uso}")
+                else:
+                    lineas_wa.append(f"*{pref}. {med}*")
+            if lineas_wa:
+                msg += "📋 *Tratamiento Prescrito:*\n" + "\n\n".join(lineas_wa) + "\n\n"
+            recom = self.recomendaciones_receta
+            if recom:
+                msg += f"📌 *Recomendaciones:*\n{recom}\n\n"
+        elif self.receta_medica:
             msg += f"📋 *Tratamiento Prescrito:*\n{self.receta_medica.strip()}\n\n"
+        elif self.recomendaciones_receta:
+            msg += f"📌 *Recomendaciones:*\n{self.recomendaciones_receta}\n\n"
         elif self.plan_tratamiento:
             msg += f"📋 *Plan de Tratamiento:*\n{self.plan_tratamiento.strip()}\n\n"
 
@@ -1698,13 +1719,18 @@ class ConsultaMedica(BaseModel):
         # Retrocompatibilidad para fórmulas guardadas como texto plano
         import re
         texto = self.receta_medica.strip()
-        bloques = re.split(r'\n\s*(?:[I|V|X|L|C|D|M]+\.|\d+[\.\)])\s*', '\n' + texto)
+        # Si tiene bloque final de Recomendaciones generado previamente, separarlo
+        partes_rec = re.split(r'\n\s*Recomendaciones\s*:\s*\n', texto, maxsplit=1)
+        cuerpo = partes_rec[0].strip()
+        if not cuerpo:
+            return []
+        bloques = re.split(r'\n\s*(?:[IVXLCDM]{1,6}\.|\d+[\.\)])\s+', '\n' + cuerpo)
         items = []
         for b in bloques:
             b = b.strip()
             if not b:
                 continue
-            partes_uso = re.split(r'(?i)\b(?:uso|dosis|posologia|indicaciones)\s*:\s*', b, maxsplit=1)
+            partes_uso = re.split(r'(?i)\b(?:uso|dosis|posologia|posología|indicaciones)\s*:\s*', b, maxsplit=1)
             if len(partes_uso) == 2:
                 items.append({
                     "medicamento": partes_uso[0].strip(),
@@ -1715,7 +1741,7 @@ class ConsultaMedica(BaseModel):
                     "medicamento": b,
                     "uso": ""
                 })
-        return items if items else [{"medicamento": texto, "uso": ""}]
+        return items if items else [{"medicamento": cuerpo, "uso": ""}]
 
     @property
     def recomendaciones_receta(self) -> str:
@@ -1724,11 +1750,28 @@ class ConsultaMedica(BaseModel):
             try:
                 import json
                 data = json.loads(self.receta_items_json)
-                if isinstance(data, dict) and data.get("recomendaciones"):
-                    return str(data.get("recomendaciones", "")).strip()
+                if isinstance(data, dict):
+                    return str(data.get("recomendaciones") or "").strip()
+                return ""
             except Exception:
                 pass
-        return (self.observaciones or "").strip()
+        if self.receta_medica:
+            import re
+            partes_rec = re.split(r'\n\s*Recomendaciones\s*:\s*\n', self.receta_medica.strip(), maxsplit=1)
+            if len(partes_rec) == 2:
+                return partes_rec[1].strip()
+        return ""
+
+    @property
+    def tiene_receta(self) -> bool:
+        """Indica si la consulta tiene fórmula médica (ítems, texto o recomendaciones de fórmula)."""
+        if self.receta_medica and self.receta_medica.strip():
+            return True
+        if self.items_receta:
+            return True
+        if self.recomendaciones_receta:
+            return True
+        return False
 
 
     @property
@@ -2449,7 +2492,10 @@ class ExamenLaboratorio(BaseModel):
     fecha_registro = db.Column(db.DateTime(timezone=True), nullable=False, default=obtener_hora_bogota)
 
     mascota = db.relationship("Mascota")
-    consulta = db.relationship("ConsultaMedica")
+    consulta = db.relationship(
+        "ConsultaMedica",
+        backref=db.backref("examenes_asociados", order_by="ExamenLaboratorio.id.asc()"),
+    )
     solicitado_por = db.relationship("Usuario", foreign_keys=[solicitado_por_id])
 
     @validates("estado")

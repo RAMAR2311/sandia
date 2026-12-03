@@ -501,7 +501,7 @@
               <label for="recomendaciones_receta" class="form-label small fw-bold text-dark mb-1">
                 <i class="bi bi-info-circle text-secondary me-1"></i>Recomendaciones / Observaciones Generales de la Fórmula (Opcional):
               </label>
-              <textarea class="form-control rounded-3 bg-white" id="recomendaciones_receta" name="recomendaciones_receta" rows="2" placeholder="Ej. Dieta blanda por 48 horas, uso obligatorio de collar isabelino, signos de alarma o notas de control...">{{ consulta.recomendaciones_receta if consulta else '' }}</textarea>
+              <textarea class="form-control rounded-3 bg-white" id="recomendaciones_receta" name="formula_observaciones" rows="2" placeholder="Ej. Dieta blanda por 48 horas, uso obligatorio de collar isabelino, signos de alarma o notas de control...">{{ request.form.get('formula_observaciones') if request.method == 'POST' else (consulta.recomendaciones_receta if consulta else '') }}</textarea>
             </div>
 
             <!-- Campos ocultos sincronizados para backend -->
@@ -608,6 +608,7 @@
               <div id="contenedorExamenes" class="d-flex flex-column gap-3">
                 <!-- Se inyectan filas dinámicamente -->
               </div>
+              <input type="hidden" name="examenes_eliminar_ids" id="examenes_eliminar_ids" value="">
 
               <div class="mt-3">
                 <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold" id="btnAgregarExamen">
@@ -1144,22 +1145,31 @@ document.addEventListener('DOMContentLoaded', function() {
         <span class="badge rounded-pill px-2.5 py-1 fw-bold text-danger bg-danger-subtle font-monospace num-romano-badge" style="font-size: 0.8rem;">
           I.
         </span>
-        <button type="button" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-0.5 btn-eliminar-med" title="Quitar este medicamento">
+        <button type="button" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-0.5 btn-eliminar-med" style="touch-action: manipulation;" title="Quitar este medicamento">
           <i class="bi bi-trash me-1"></i>Quitar
         </button>
       </div>
       <div class="row g-2">
         <div class="col-12 col-md-5">
-          <label class="form-label small fw-bold text-dark mb-1">Medicamento / Presentación: <span class="text-danger">*</span></label>
-          <input type="text" class="form-control form-control-sm rounded-2 bg-white med-item-nombre font-monospace fw-bold" placeholder="Ej. NEFROTEC TABLETAS o AMOXICILINA 250mg" value="${nombre.replace(/"/g, '&quot;')}">
+          <label class="form-label small fw-bold text-dark mb-1">Medicamento / Presentación:</label>
+          <input type="text" name="formula_medicamento[]" class="form-control form-control-sm rounded-2 bg-white med-item-nombre font-monospace fw-bold" placeholder="Ej. NEFROTEC TABLETAS o AMOXICILINA 250mg">
         </div>
         <div class="col-12 col-md-7">
-          <label class="form-label small fw-bold text-dark mb-1"><span class="text-danger fw-bold" style="color: #BE123C !important;">USO:</span> Dosis e Instrucciones: <span class="text-danger">*</span></label>
-          <textarea rows="2" class="form-control form-control-sm rounded-2 bg-white med-item-uso" placeholder="Ej. ADMINISTRAR VÍA ORAL 2 TABLETAS CADA 12 HORAS POR 1 MES INICIALMENTE.">${uso}</textarea>
+          <label class="form-label small fw-bold text-dark mb-1"><span class="text-danger fw-bold" style="color: #BE123C !important;">USO:</span> Dosis e Instrucciones:</label>
+          <textarea rows="2" name="formula_uso[]" class="form-control form-control-sm rounded-2 bg-white med-item-uso" placeholder="Ej. ADMINISTRAR VÍA ORAL 2 TABLETAS CADA 12 HORAS POR 1 MES INICIALMENTE."></textarea>
         </div>
       </div>
     `;
+    const inpNom = row.querySelector('.med-item-nombre');
+    const txtUso = row.querySelector('.med-item-uso');
+    if (inpNom) inpNom.value = nombre || '';
+    if (txtUso) txtUso.value = uso || '';
+
     contenedorMeds.appendChild(row);
+
+    [inpNom, txtUso].forEach(el => {
+      if (el) el.addEventListener('input', sincronizarCamposFormula);
+    });
 
     row.querySelector('.btn-eliminar-med').addEventListener('click', function() {
       row.remove();
@@ -1167,9 +1177,60 @@ document.addEventListener('DOMContentLoaded', function() {
       if (contenedorMeds.children.length === 0) {
         agregarFilaMedicamento();
       }
+      sincronizarCamposFormula();
     });
 
     renumerarMedicamentos();
+    sincronizarCamposFormula();
+  }
+
+  function sincronizarCamposFormula() {
+    if (!contenedorMeds) return;
+    const nombres = contenedorMeds.querySelectorAll('.med-item-nombre');
+    const usos = contenedorMeds.querySelectorAll('.med-item-uso');
+    const items = [];
+    const textLines = [];
+
+    nombres.forEach((inp, idx) => {
+      const nom = inp.value.trim();
+      const uso = usos[idx] ? usos[idx].value.trim() : '';
+      if (nom || uso) {
+        items.push({ medicamento: nom, uso: uso });
+        const rom = ROMANOS[idx] || (idx + 1);
+        if (nom && uso) {
+          textLines.push(`${rom}. ${nom}\nUSO: ${uso}`);
+        } else if (nom) {
+          textLines.push(`${rom}. ${nom}`);
+        } else {
+          textLines.push(`${rom}.\nUSO: ${uso}`);
+        }
+      }
+    });
+
+    const recomTxt = textareaRecom ? textareaRecom.value.trim() : '';
+    if (inputJsonHidden) {
+      inputJsonHidden.value = (items.length > 0 || recomTxt)
+        ? JSON.stringify({ items: items, recomendaciones: recomTxt })
+        : '';
+    }
+
+    if (inputRecetaHidden) {
+      if (textLines.length > 0) {
+        let fullStr = textLines.join('\n\n');
+        if (recomTxt) {
+          fullStr += '\n\nRecomendaciones:\n' + recomTxt;
+        }
+        inputRecetaHidden.value = fullStr;
+      } else if (recomTxt) {
+        inputRecetaHidden.value = 'Recomendaciones:\n' + recomTxt;
+      } else {
+        inputRecetaHidden.value = '';
+      }
+    }
+  }
+
+  if (textareaRecom) {
+    textareaRecom.addEventListener('input', sincronizarCamposFormula);
   }
 
   if (btnAgregarMed) {
@@ -1179,14 +1240,25 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  // Pre-cargar medicamentos si existen (consulta previa o reintento)
-  {% if consulta and consulta.items_receta %}
+  // Pre-cargar medicamentos si existen (reintento POST o consulta previa)
+  {% if request.method == 'POST' and ('formula_medicamento[]' in request.form or 'formula_uso[]' in request.form) %}
+    {% set post_meds = request.form.getlist('formula_medicamento[]') %}
+    {% set post_usos = request.form.getlist('formula_uso[]') %}
+    {% if post_meds or post_usos %}
+      {% for i in range([post_meds|length, post_usos|length]|max) %}
+        agregarFilaMedicamento({{ (post_meds[i] if i < post_meds|length else '')|tojson }}, {{ (post_usos[i] if i < post_usos|length else '')|tojson }});
+      {% endfor %}
+    {% else %}
+      agregarFilaMedicamento();
+    {% endif %}
+  {% elif consulta and consulta.items_receta %}
     {% for it in consulta.items_receta %}
       agregarFilaMedicamento({{ (it.medicamento or '')|tojson }}, {{ (it.uso or '')|tojson }});
     {% endfor %}
   {% else %}
     agregarFilaMedicamento();
   {% endif %}
+  sincronizarCamposFormula();
 
   // =========================================================================
   // AGENDAMIENTO DE EXÁMENES DE CONTROL / LABORATORIO (MÚLTIPLES)
@@ -1195,6 +1267,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const seccionExamenes = document.getElementById('seccionCamposExamenes');
   const contenedorExamenes = document.getElementById('contenedorExamenes');
   const btnAgregarExamen = document.getElementById('btnAgregarExamen');
+  const inputEliminarExamenIds = document.getElementById('examenes_eliminar_ids');
   let examCounter = 0;
 
   function calcularFechaFutura(dias) {
@@ -1209,7 +1282,7 @@ document.addEventListener('DOMContentLoaded', function() {
     return `${y}-${m}-${day}T${h}:${min}`;
   }
 
-  function agregarFilaExamen(tipo = '', fecha = '', obs = '', diasDefecto = 20) {
+  function agregarFilaExamen(tipo = '', fecha = '', obs = '', diasDefecto = 20, exId = '') {
     if (!contenedorExamenes) return;
     examCounter++;
     const rowId = `exam-row-${Date.now()}-${examCounter}`;
@@ -1219,22 +1292,23 @@ document.addEventListener('DOMContentLoaded', function() {
     row.id = rowId;
     row.style.border = '1.5px solid #c4b5fd !important; background: #faf5ff;';
     row.innerHTML = `
+      <input type="hidden" name="examenes_id[]" class="exam-input-id" value="">
       <div class="d-flex justify-content-between align-items-center mb-2">
         <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background: #ede9fe; color: #6d28d9; font-size: 0.75rem;">
           <i class="bi bi-clipboard2-pulse me-1"></i>Examen #${examCounter}
         </span>
-        <button type="button" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-0.5 btn-eliminar-examen" title="Quitar este examen">
+        <button type="button" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-0.5 btn-eliminar-examen" style="touch-action: manipulation;" title="Quitar este examen">
           <i class="bi bi-trash me-1"></i>Quitar
         </button>
       </div>
       <div class="row g-2">
         <div class="col-12 col-md-5">
-          <label class="form-label small fw-bold text-dark mb-1">Tipo / Nombre del Examen: <span class="text-danger">*</span></label>
-          <input type="text" name="examenes_tipo[]" list="listaExamenesSugeridos" class="form-control form-control-sm rounded-2 bg-white exam-input-tipo fw-semibold" placeholder="Ej. Uroanálisis, Cuadro Hemático, Perfil Renal..." value="${tipo.replace(/"/g, '&quot;')}" required>
+          <label class="form-label small fw-bold text-dark mb-1">Tipo / Nombre del Examen:</label>
+          <input type="text" name="examenes_tipo[]" list="listaExamenesSugeridos" class="form-control form-control-sm rounded-2 bg-white exam-input-tipo fw-semibold" placeholder="Ej. Uroanálisis, Cuadro Hemático, Perfil Renal...">
         </div>
         <div class="col-12 col-md-4">
-          <label class="form-label small fw-bold text-dark mb-1">Fecha Programada: <span class="text-danger">*</span></label>
-          <input type="datetime-local" name="examenes_fecha[]" class="form-control form-control-sm rounded-2 bg-white exam-input-fecha" value="${fechaVal}" required>
+          <label class="form-label small fw-bold text-dark mb-1">Fecha Programada:</label>
+          <input type="datetime-local" name="examenes_fecha[]" class="form-control form-control-sm rounded-2 bg-white exam-input-fecha">
           <div class="d-flex flex-wrap gap-1 mt-1">
             <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-0 px-1.5 chip-fecha-exam" data-dias="15" style="font-size: 0.68rem;">+15d</button>
             <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-0 px-1.5 chip-fecha-exam" data-dias="20" style="font-size: 0.68rem;">+20d</button>
@@ -1244,10 +1318,16 @@ document.addEventListener('DOMContentLoaded', function() {
         </div>
         <div class="col-12 col-md-3">
           <label class="form-label small fw-bold text-dark mb-1">Observaciones / Indicación:</label>
-          <input type="text" name="examenes_obs[]" class="form-control form-control-sm rounded-2 bg-white" placeholder="Ej. Ayuno 8h / Traer orina fresca" value="${obs.replace(/"/g, '&quot;')}">
+          <input type="text" name="examenes_obs[]" class="form-control form-control-sm rounded-2 bg-white exam-input-obs" placeholder="Ej. Ayuno 8h / Traer orina fresca">
         </div>
       </div>
     `;
+
+    row.querySelector('.exam-input-id').value = exId ? String(exId) : '';
+    row.querySelector('.exam-input-tipo').value = tipo || '';
+    row.querySelector('.exam-input-fecha').value = fechaVal || '';
+    row.querySelector('.exam-input-obs').value = obs || '';
+
     contenedorExamenes.appendChild(row);
 
     const inputFecha = row.querySelector('.exam-input-fecha');
@@ -1260,10 +1340,18 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     row.querySelector('.btn-eliminar-examen').addEventListener('click', function() {
+      const idEliminar = row.querySelector('.exam-input-id')?.value;
+      if (idEliminar && inputEliminarExamenIds) {
+        const actuales = inputEliminarExamenIds.value ? inputEliminarExamenIds.value.split(',') : [];
+        if (!actuales.includes(idEliminar)) {
+          actuales.push(idEliminar);
+          inputEliminarExamenIds.value = actuales.join(',');
+        }
+      }
       row.remove();
       if (contenedorExamenes.children.length === 0) {
         if (switchExamenes) switchExamenes.checked = false;
-        seccionExamenes.classList.add('d-none');
+        if (seccionExamenes) seccionExamenes.classList.add('d-none');
       }
     });
   }
@@ -1292,48 +1380,28 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  // Sincronizar Medicamentos al enviar formulario SOAP
-  const formConsulta = document.getElementById('formConsultaSOAP') || document.querySelector('form');
+  // Pre-cargar exámenes asociados existentes al editar consulta
+  {% if consulta and consulta.examenes_asociados %}
+    if (switchExamenes && seccionExamenes) {
+      switchExamenes.checked = true;
+      seccionExamenes.classList.remove('d-none');
+      {% for ex in consulta.examenes_asociados %}
+        agregarFilaExamen(
+          {{ (ex.tipo_examen or '')|tojson }},
+          {{ ((ex.fecha_programada or ex.fecha_toma)|fecha_hora_iso if (ex.fecha_programada or ex.fecha_toma) else '')|tojson }},
+          {{ (ex.observaciones or '')|tojson }},
+          20,
+          {{ ex.id|tojson }}
+        );
+      {% endfor %}
+    }
+  {% endif %}
+
+  // Sincronizar Medicamentos al enviar el formulario exacto de Consulta SOAP
+  const formConsulta = document.getElementById('form-consulta-soap');
   if (formConsulta) {
     formConsulta.addEventListener('submit', function() {
-      if (!contenedorMeds) return;
-      const nombres = contenedorMeds.querySelectorAll('.med-item-nombre');
-      const usos = contenedorMeds.querySelectorAll('.med-item-uso');
-      const items = [];
-      const textLines = [];
-
-      nombres.forEach((inp, idx) => {
-        const nom = inp.value.trim();
-        const uso = usos[idx] ? usos[idx].value.trim() : '';
-        if (nom || uso) {
-          items.push({ medicamento: nom, uso: uso });
-          const rom = ROMANOS[idx] || (idx + 1);
-          if (uso) {
-            textLines.push(`${rom}. ${nom}\nUSO: ${uso}`);
-          } else {
-            textLines.push(`${rom}. ${nom}`);
-          }
-        }
-      });
-
-      const recomTxt = textareaRecom ? textareaRecom.value.trim() : '';
-      if (inputJsonHidden) {
-        inputJsonHidden.value = JSON.stringify({ items: items, recomendaciones: recomTxt });
-      }
-
-      if (inputRecetaHidden) {
-        if (textLines.length > 0) {
-          let fullStr = textLines.join('\n\n');
-          if (recomTxt) {
-            fullStr += '\n\nRecomendaciones:\n' + recomTxt;
-          }
-          inputRecetaHidden.value = fullStr;
-        } else if (recomTxt) {
-          inputRecetaHidden.value = 'Recomendaciones:\n' + recomTxt;
-        } else {
-          inputRecetaHidden.value = '';
-        }
-      }
+      sincronizarCamposFormula();
     });
   }
 

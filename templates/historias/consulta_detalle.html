@@ -11,10 +11,15 @@
     <a href="{{ url_for('historias.consulta_pdf', id=consulta.id) }}" target="_blank" class="btn btn-danger rounded-pill fw-bold shadow-xs">
       <i class="bi bi-file-earmark-pdf-fill me-1"></i>Historia PDF
     </a>
-    {% if consulta.receta_medica %}
+    {% if consulta.tiene_receta %}
     <a href="{{ url_for('historias.receta_pdf', id=consulta.id) }}" target="_blank" class="btn btn-outline-danger rounded-pill fw-bold shadow-xs">
       <i class="bi bi-prescription2 me-1"></i>Fórmula PDF
     </a>
+    {% if consulta.enlace_whatsapp_receta %}
+    <a href="{{ consulta.enlace_whatsapp_receta }}" target="_blank" rel="noopener" class="btn btn-success rounded-pill fw-bold shadow-xs" style="background-color: #25D366; border-color: #25D366;">
+      <i class="bi bi-whatsapp me-1"></i>WhatsApp Fórmula
+    </a>
+    {% endif %}
     {% endif %}
     {% if consulta.enlace_whatsapp %}
     <a href="{{ consulta.enlace_whatsapp }}" target="_blank" rel="noopener" class="btn btn-outline-success rounded-pill fw-bold shadow-xs">
@@ -293,18 +298,53 @@
         </div>
 
         <!-- Receta Médica -->
-        {% if consulta.receta_medica %}
+        {% if consulta.tiene_receta %}
         <div class="prescription-paper mb-4 shadow-sm">
-          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2 pb-2 border-bottom">
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
             <div class="d-flex align-items-center gap-2">
               <span class="fs-4 fw-bold text-danger font-monospace">Rx</span>
               <span class="fw-bold text-dark">Fórmula Médica / Prescripción Oficial</span>
             </div>
-            <a href="{{ url_for('historias.receta_pdf', id=consulta.id) }}" target="_blank" class="btn btn-sm btn-outline-danger rounded-pill fw-bold shadow-2xs">
-              <i class="bi bi-prescription2 me-1"></i>Fórmula PDF
-            </a>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              {% if consulta.enlace_whatsapp_receta %}
+              <a href="{{ consulta.enlace_whatsapp_receta }}" target="_blank" rel="noopener" class="btn btn-sm btn-success rounded-pill fw-bold shadow-2xs" style="background-color: #25D366; border-color: #25D366;">
+                <i class="bi bi-whatsapp me-1"></i>WhatsApp Fórmula
+              </a>
+              {% endif %}
+              <a href="{{ url_for('historias.receta_pdf', id=consulta.id) }}" target="_blank" class="btn btn-sm btn-outline-danger rounded-pill fw-bold shadow-2xs">
+                <i class="bi bi-prescription2 me-1"></i>Fórmula PDF
+              </a>
+            </div>
           </div>
+
+          {% if consulta.items_receta %}
+          <div class="d-flex flex-column gap-2.5">
+            {% set romanos = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'] %}
+            {% for item in consulta.items_receta %}
+            <div class="p-3 bg-white rounded-3 border border-danger-subtle shadow-2xs">
+              <div class="fw-bold" style="color: #1F2937; font-size: 0.98rem;">
+                <span class="text-danger me-1">{{ romanos[loop.index0] if loop.index0 < romanos|length else loop.index }}.</span>{{ item.medicamento }}
+              </div>
+              {% if item.uso %}
+              <div class="mt-1.5 ps-3 border-start border-2 border-danger-subtle small text-secondary" style="white-space: pre-wrap;">
+                <strong style="color: #BE123C;">USO:</strong> {{ item.uso }}
+              </div>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+          {% elif consulta.receta_medica %}
           <pre class="bg-white p-3 border rounded text-dark font-monospace mb-0" style="white-space: pre-wrap; font-size: 0.95rem;">{{ consulta.receta_medica }}</pre>
+          {% endif %}
+
+          {% if consulta.recomendaciones_receta %}
+          <div class="mt-3 pt-3 border-top">
+            <div class="small fw-bold text-uppercase text-muted mb-1" style="font-size: 0.75rem; letter-spacing: 0.04em;">
+              <i class="bi bi-info-circle text-danger me-1"></i>Recomendaciones &amp; Observaciones Generales:
+            </div>
+            <div class="p-2.5 bg-light rounded-3 border small text-dark" style="white-space: pre-wrap;">{{ consulta.recomendaciones_receta }}</div>
+          </div>
+          {% endif %}
         </div>
         {% endif %}
 
@@ -397,6 +437,56 @@
                 <i class="bi bi-journal-text me-1"></i>Ver en Ficha
               </a>
             </div>
+          </div>
+        </div>
+      </div>
+    {% endif %}
+
+    <!-- EXÁMENES DE CONTROL / LABORATORIO PROGRAMADOS -->
+    {% if consulta.examenes_asociados %}
+      <div class="card border-0 shadow-sm mb-4" style="border-radius: 16px; overflow: hidden; border: 1.5px solid #DDD6FE !important; background: linear-gradient(180deg, #FAF5FF 0%, #FFFFFF 100%);">
+        <div class="card-header py-3 px-4 border-0 d-flex flex-wrap align-items-center justify-content-between gap-2" style="background: linear-gradient(135deg, #6D28D9 0%, #7C3AED 100%); color: #ffffff;">
+          <div class="d-flex align-items-center gap-2">
+            <div class="rounded-circle bg-white text-primary d-flex align-items-center justify-content-center shadow-sm" style="width: 38px; height: 38px; font-size: 1.15rem; color: #6D28D9 !important;">
+              <i class="bi bi-clipboard2-pulse-fill"></i>
+            </div>
+            <div>
+              <h5 class="fw-bold mb-0 text-white">Exámenes de Control / Laboratorio Programados</h5>
+              <small class="text-white-50">Ayudas diagnósticas agendadas desde esta consulta</small>
+            </div>
+          </div>
+          <span class="badge bg-white rounded-pill px-3 py-1.5 fw-bold shadow-xs" style="color: #6D28D9;">
+            {{ consulta.examenes_asociados|length }} {{ 'examen' if consulta.examenes_asociados|length == 1 else 'exámenes' }}
+          </span>
+        </div>
+        <div class="card-body p-3 p-md-4">
+          <div class="d-flex flex-column gap-2.5">
+            {% for ex in consulta.examenes_asociados %}
+            <div class="p-3 bg-white rounded-3 border shadow-2xs d-flex flex-wrap align-items-center justify-content-between gap-3">
+              <div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                  <span class="fw-bold text-dark fs-6">{{ ex.tipo_examen }}</span>
+                  <span class="badge rounded-pill px-2 py-0.5 small" style="background: #EDE9FE; color: #6D28D9;">{{ ex.estado_etiqueta }}</span>
+                </div>
+                <div class="small text-secondary d-flex flex-wrap gap-3">
+                  <span><i class="bi bi-calendar-event me-1 text-primary"></i>Programado: <strong>{{ (ex.fecha_programada or ex.fecha_toma)|fecha_hora }}</strong></span>
+                  {% if ex.observaciones %}
+                  <span><i class="bi bi-info-circle me-1 text-info"></i>{{ ex.observaciones }}</span>
+                  {% endif %}
+                </div>
+              </div>
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                {% if ex.enlace_whatsapp_recordatorio and ex.estado == 'solicitado' %}
+                <a href="{{ ex.enlace_whatsapp_recordatorio }}" target="_blank" rel="noopener" class="btn btn-sm btn-success rounded-pill fw-bold px-3" style="background-color: #25D366; border-color: #25D366;">
+                  <i class="bi bi-whatsapp me-1"></i>Avisar Tutor
+                </a>
+                {% endif %}
+                <a href="{{ url_for('historias.examen_detalle', id=ex.id) }}" class="btn btn-sm btn-outline-secondary rounded-pill fw-semibold px-3">
+                  <i class="bi bi-eye me-1"></i>Detalle / Resultado
+                </a>
+              </div>
+            </div>
+            {% endfor %}
           </div>
         </div>
       </div>
