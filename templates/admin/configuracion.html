@@ -4,14 +4,9 @@
 
 {% block contenido %}
 {% call encabezado("Configuración", "Datos de la clínica y ajustes del sistema") %}
-  <div class="d-flex flex-wrap gap-2">
-    <a href="{{ url_for('admin.backups') }}" class="btn btn-outline-success bg-white btn-sm rounded-pill px-3 shadow-xs fw-semibold">
-      <i class="bi bi-cloud-arrow-down-fill me-1"></i>Copias de Seguridad
-    </a>
-    <a href="{{ url_for('admin.medico_principal') }}" class="btn btn-sandia btn-sm rounded-pill px-3 shadow-xs">
-      <i class="bi bi-person-badge-fill me-1"></i>Médico Principal & Firma
-    </a>
-  </div>
+  <a href="{{ url_for('admin.medico_principal') }}" class="btn btn-sandia btn-sm rounded-pill px-3 shadow-xs">
+    <i class="bi bi-person-badge-fill me-1"></i>Médico Principal & Firma
+  </a>
 {% endcall %}
 
 <form method="post" novalidate>

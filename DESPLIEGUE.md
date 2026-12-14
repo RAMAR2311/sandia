@@ -77,7 +77,7 @@ sudo crontab -u www-data -e
 # Agrega: 0 3 * * * /var/www/vetcare/deploy/backup.sh >> /var/www/vetcare/logs/backup.log 2>&1
 ```
 
-Esto genera diariamente un paquete completo `.zip` (`backups/sandia_backup_completo_AAAAMMDD_HHMMSS.zip`) con el dump de PostgreSQL, los archivos subidos (`static/uploads/`) y `.env`, manteniendo rotación automática de 30 días. También puedes generar y descargar backups desde la web en **Administración → Copias de Seguridad** (`/admin/backups`).
+Esto genera diariamente un paquete completo `.zip` (`backups/sandia_backup_completo_AAAAMMDD_HHMMSS.zip`) con el dump de PostgreSQL, los archivos subidos (`static/uploads/`) y `.env`, manteniendo rotación automática de 30 días. Los desarrolladores también disponen de un panel técnico privado (oculto al cliente) en `/servidor/backups` protegido por `BACKUP_API_TOKEN`.
 
 ### Subida automática a Google Drive / S3 desde el VPS (`rclone`)
 1. Instala y configura `rclone` en el VPS (`rclone config`, por ejemplo con un remoto llamado `gdrive`).

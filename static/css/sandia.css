@@ -1662,7 +1662,6 @@ body.pagina-login { background: var(--sandia-crema) radial-gradient(circle at 20
 .menu-lateral__icono--proveedores { background: #E0F2FE; color: #0284C7; }
 .menu-lateral__icono--usuarios { background: #F3E8FF; color: #9333EA; }
 .menu-lateral__icono--configuracion { background: #F4F4F5; color: #52525B; }
-.menu-lateral__icono--backups { background: #DCFCE7; color: #15803D; }
 .menu-lateral__icono--razas { background: #FFE4E6; color: #E11D48; }
 .menu-lateral__icono--mi_cuenta { background: #FEF3C7; color: #B45309; }
 

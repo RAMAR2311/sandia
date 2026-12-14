@@ -77,15 +77,26 @@ def test_backup_cli_runner(app):
     assert "restaurar-completo" in res.output
 
 
-def test_panel_backups_admin_y_permisos(client, admin, cajero):
-    iniciar_sesion(client, email="cajero@prueba.local")
-    res_denegado = client.get("/admin/backups")
-    assert res_denegado.status_code == 403
-
+def test_panel_backups_oculto_a_cliente_y_solo_desarrolladores(client, admin, app):
     iniciar_sesion(client, email="admin@prueba.local")
-    res_ok = client.get("/admin/backups")
-    assert res_ok.status_code == 200
-    assert "Copias de Seguridad" in res_ok.get_data(as_text=True)
+    res_admin_antiguo = client.get("/admin/backups")
+    assert res_admin_antiguo.status_code == 404
+
+    res_cfg = client.get("/admin/configuracion")
+    assert res_cfg.status_code == 200
+    assert "/admin/backups" not in res_cfg.get_data(as_text=True)
+
+    prev_token = app.config.get("BACKUP_API_TOKEN", "")
+    try:
+        app.config["BACKUP_API_TOKEN"] = "token-dev-panel-123"
+        res_sin_token = client.get("/servidor/backups")
+        assert res_sin_token.status_code == 401
+
+        res_con_token = client.get("/servidor/backups?token=token-dev-panel-123", follow_redirects=True)
+        assert res_con_token.status_code == 200
+        assert "Copias de Seguridad (Desarrolladores)" in res_con_token.get_data(as_text=True)
+    finally:
+        app.config["BACKUP_API_TOKEN"] = prev_token
 
 
 def test_backup_remoto_proveedor_token(client, app):

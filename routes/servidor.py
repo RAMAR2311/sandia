@@ -1,11 +1,21 @@
-"""Rutas públicas y administrativas para la gestión y confirmación del pago de mensualidad del servidor."""
+"""Rutas públicas y administrativas para la gestión de servidor y copias de seguridad del proveedor."""
 
+import hashlib
 import hmac
 
-from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from werkzeug.utils import secure_filename
 
-from commands import generar_respaldo_completo, listar_respaldos, obtener_estadisticas_respaldo
+from commands import (
+    PREFIJO_ARCHIVO,
+    PREFIJO_BACKUP_COMPLETO,
+    _directorio_backups,
+    generar_respaldo_completo,
+    listar_respaldos,
+    obtener_estadisticas_respaldo,
+)
+from forms import SoloCsrfForm
 from models import ServerPayment, db
 from utils import obtener_hora_bogota
 
@@ -15,6 +25,8 @@ MESES_NOMBRES = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
     "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
 ]
+
+_SESSION_DEV_BACKUP_KEY = "dev_backup_token_sha256"
 
 
 @bp.route("/confirmar-pago", methods=["GET", "POST"])
@@ -107,8 +119,18 @@ def confirmar_pago():
 
 
 # ---------------------------------------------------------------------------
-# Respaldo Remoto para el Proveedor (protegido por BACKUP_API_TOKEN)
+# Respaldo Remoto y Panel Exclusivo de Desarrolladores (protegido por BACKUP_API_TOKEN)
 # ---------------------------------------------------------------------------
+
+
+def _extraer_token_peticion() -> str:
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip()
+    header_tok = (request.headers.get("X-Backup-Token") or "").strip()
+    if header_tok:
+        return header_tok
+    return (request.args.get("token") or "").strip()
 
 
 def _validar_token_backup():
@@ -117,21 +139,187 @@ def _validar_token_backup():
     if not token_esperado:
         return jsonify({"ok": False, "error": "BACKUP_API_TOKEN no está configurado en el servidor."}), 503
 
-    auth_header = (request.headers.get("Authorization") or "").strip()
-    token_recibido = ""
-    if auth_header.lower().startswith("bearer "):
-        token_recibido = auth_header[7:].strip()
-    if not token_recibido:
-        token_recibido = (request.headers.get("X-Backup-Token") or "").strip()
-    if not token_recibido:
-        token_recibido = (request.args.get("token") or "").strip()
-
+    token_recibido = _extraer_token_peticion()
     if not token_recibido or not hmac.compare_digest(
         token_recibido.encode("utf-8"), token_esperado.encode("utf-8")
     ):
         return jsonify({"ok": False, "error": "Token de respaldo inválido o ausente."}), 401
 
     return None
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _sesion_dev_backup_valida() -> bool:
+    token_esperado = (current_app.config.get("BACKUP_API_TOKEN") or "").strip()
+    if not token_esperado:
+        return False
+
+    token_recibido = _extraer_token_peticion()
+    if token_recibido and hmac.compare_digest(token_recibido.encode("utf-8"), token_esperado.encode("utf-8")):
+        session[_SESSION_DEV_BACKUP_KEY] = _hash_token(token_esperado)
+        return True
+
+    guardado = (session.get(_SESSION_DEV_BACKUP_KEY) or "").strip()
+    esperado_hash = _hash_token(token_esperado)
+    return bool(guardado) and hmac.compare_digest(guardado.encode("utf-8"), esperado_hash.encode("utf-8"))
+
+
+def _resolver_archivo_backup(nombre: str):
+    """Valida que el archivo pertenezca al directorio de backups y tenga extensión permitida."""
+    limpio = secure_filename(nombre)
+    if not limpio or limpio != nombre:
+        abort(404)
+    es_valido = (
+        (limpio.startswith(PREFIJO_BACKUP_COMPLETO) and limpio.endswith(".zip"))
+        or (limpio.startswith(PREFIJO_ARCHIVO) and limpio.endswith(".sql.gz"))
+    )
+    if not es_valido:
+        abort(404)
+
+    base = _directorio_backups().resolve()
+    ruta = (base / limpio).resolve()
+    if ruta.parent != base or not ruta.is_file():
+        abort(404)
+    return ruta
+
+
+@bp.route("/backups", methods=["GET", "POST"])
+def backups_panel():
+    """Panel web exclusivo para desarrolladores/proveedores (oculto al cliente)."""
+    token_esperado = (current_app.config.get("BACKUP_API_TOKEN") or "").strip()
+    if not token_esperado:
+        return render_template(
+            "servidor/backups.html",
+            autenticado=False,
+            sin_token_configurado=True,
+            error_auth=None,
+            stats=None,
+            respaldos=[],
+            form_csrf=SoloCsrfForm(),
+        ), 503
+
+    error_auth = None
+    if request.method == "POST":
+        form = SoloCsrfForm()
+        if not form.validate_on_submit():
+            error_auth = "Solicitud inválida (CSRF). Recarga la página."
+        else:
+            token_ingresado = (request.form.get("token") or "").strip()
+            if token_ingresado and hmac.compare_digest(
+                token_ingresado.encode("utf-8"), token_esperado.encode("utf-8")
+            ):
+                session[_SESSION_DEV_BACKUP_KEY] = _hash_token(token_esperado)
+                return redirect(url_for("servidor.backups_panel"))
+            error_auth = "Token de desarrollador incorrecto."
+
+    if request.args.get("token") and _sesion_dev_backup_valida():
+        return redirect(url_for("servidor.backups_panel"))
+
+    if not _sesion_dev_backup_valida():
+        return render_template(
+            "servidor/backups.html",
+            autenticado=False,
+            sin_token_configurado=False,
+            error_auth=error_auth,
+            stats=None,
+            respaldos=[],
+            form_csrf=SoloCsrfForm(),
+        ), 401
+
+    stats = obtener_estadisticas_respaldo()
+    respaldos = listar_respaldos()
+    return render_template(
+        "servidor/backups.html",
+        autenticado=True,
+        sin_token_configurado=False,
+        error_auth=None,
+        stats=stats,
+        respaldos=respaldos,
+        form_csrf=SoloCsrfForm(),
+    )
+
+
+@bp.route("/backups/salir", methods=["POST"])
+def backups_salir():
+    form = SoloCsrfForm()
+    if form.validate_on_submit():
+        session.pop(_SESSION_DEV_BACKUP_KEY, None)
+        flash("Sesión de panel de desarrollador cerrada.", "info")
+    return redirect(url_for("servidor.backups_panel"))
+
+
+@bp.route("/backups/generar", methods=["POST"])
+def backups_generar():
+    if not _sesion_dev_backup_valida():
+        abort(401)
+    form = SoloCsrfForm()
+    if not form.validate_on_submit():
+        flash("Solicitud inválida (CSRF). Inténtalo de nuevo.", "danger")
+        return redirect(url_for("servidor.backups_panel"))
+
+    descargar = request.form.get("descargar") == "1"
+    try:
+        resultado = generar_respaldo_completo(creado_por="desarrollador_panel", incluir_env=False)
+    except Exception as exc:
+        current_app.logger.exception("Error al generar respaldo desde panel de desarrollador")
+        flash(f"No se pudo generar el respaldo: {exc}", "danger")
+        return redirect(url_for("servidor.backups_panel"))
+
+    current_app.logger.info(
+        "Respaldo completo %s generado desde panel de desarrollador (motor=%s, archivos=%d)",
+        resultado["nombre"],
+        resultado["motor_bd"],
+        resultado["uploads_archivos"],
+    )
+
+    if descargar:
+        return send_file(
+            resultado["archivo"],
+            as_attachment=True,
+            download_name=resultado["nombre"],
+            mimetype="application/zip",
+        )
+
+    tamano_mb = resultado["tamano_bytes"] / (1024 * 1024)
+    flash(
+        f"Respaldo guardado correctamente: {resultado['nombre']} "
+        f"({tamano_mb:.2f} MB · {resultado['uploads_archivos']} archivo(s) adjunto(s)).",
+        "success",
+    )
+    return redirect(url_for("servidor.backups_panel"))
+
+
+@bp.route("/backups/<nombre>/descargar")
+def backups_descargar_archivo(nombre):
+    if not _sesion_dev_backup_valida():
+        abort(401)
+    ruta = _resolver_archivo_backup(nombre)
+    mimetype = "application/zip" if ruta.suffix == ".zip" else "application/gzip"
+    return send_file(ruta, as_attachment=True, download_name=ruta.name, mimetype=mimetype)
+
+
+@bp.route("/backups/<nombre>/eliminar", methods=["POST"])
+def backups_eliminar_archivo(nombre):
+    if not _sesion_dev_backup_valida():
+        abort(401)
+    form = SoloCsrfForm()
+    if not form.validate_on_submit():
+        flash("Solicitud inválida (CSRF).", "danger")
+        return redirect(url_for("servidor.backups_panel"))
+
+    ruta = _resolver_archivo_backup(nombre)
+    try:
+        ruta.unlink()
+    except OSError as exc:
+        current_app.logger.exception("No se pudo eliminar respaldo %s", ruta.name)
+        flash(f"No se pudo eliminar la copia: {exc}", "danger")
+    else:
+        current_app.logger.info("Respaldo %s eliminado desde panel de desarrollador", ruta.name)
+        flash(f"Copia '{ruta.name}' eliminada.", "info")
+    return redirect(url_for("servidor.backups_panel"))
 
 
 @bp.route("/backup/estado", methods=["GET"])

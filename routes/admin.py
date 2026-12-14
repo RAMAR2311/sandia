@@ -1,20 +1,11 @@
 """Administración: usuarios del sistema y configuración de la clínica."""
 
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import func, or_, select
-from werkzeug.utils import secure_filename
 
-from commands import (
-    PREFIJO_ARCHIVO,
-    PREFIJO_BACKUP_COMPLETO,
-    _directorio_backups,
-    generar_respaldo_completo,
-    listar_respaldos,
-    obtener_estadisticas_respaldo,
-)
 from decorators import admin_required
-from forms import PerfilMedicoForm, RazaForm, SoloCsrfForm, UsuarioCrearForm, UsuarioForm, construir_configuracion_form, valor_de_campo
+from forms import PerfilMedicoForm, RazaForm, UsuarioCrearForm, UsuarioForm, construir_configuracion_form, valor_de_campo
 from models import (
     ESPECIES,
     GRUPOS_CONFIGURACION,
@@ -503,116 +494,3 @@ def raza_editar(raza_id):
                 flash("Cambios guardados.", "success")
                 return redirect(url_for("admin.razas", especie=raza.especie))
     return render_template("admin/raza_form.html", form=form, raza=raza)
-
-
-# ---------------------------------------------------------------------------
-# Copias de seguridad (Backups)
-# ---------------------------------------------------------------------------
-
-
-def _resolver_archivo_backup(nombre: str):
-    """Valida que el archivo pertenezca al directorio de backups y tenga extensión permitida."""
-    limpio = secure_filename(nombre)
-    if not limpio or limpio != nombre:
-        abort(404)
-    es_valido = (
-        (limpio.startswith(PREFIJO_BACKUP_COMPLETO) and limpio.endswith(".zip"))
-        or (limpio.startswith(PREFIJO_ARCHIVO) and limpio.endswith(".sql.gz"))
-    )
-    if not es_valido:
-        abort(404)
-
-    base = _directorio_backups().resolve()
-    ruta = (base / limpio).resolve()
-    if ruta.parent != base or not ruta.is_file():
-        abort(404)
-    return ruta
-
-
-@bp.route("/backups")
-@login_required
-@admin_required
-def backups():
-    """Panel de copias de seguridad (BD + archivos subidos) para entorno local y servidor."""
-    stats = obtener_estadisticas_respaldo()
-    respaldos = listar_respaldos()
-    return render_template(
-        "admin/backups.html",
-        stats=stats,
-        respaldos=respaldos,
-        token_remoto_activo=bool(current_app.config.get("BACKUP_API_TOKEN")),
-        form_csrf=SoloCsrfForm(),
-    )
-
-
-@bp.route("/backups/generar", methods=["POST"])
-@login_required
-@admin_required
-def backup_generar():
-    """Genera un respaldo completo (.zip) en el servidor y opcionalmente lo descarga al navegador."""
-    form = SoloCsrfForm()
-    if not form.validate_on_submit():
-        flash("Solicitud inválida (CSRF). Inténtalo de nuevo.", "danger")
-        return redirect(url_for("admin.backups"))
-
-    descargar = request.form.get("descargar") == "1"
-    try:
-        resultado = generar_respaldo_completo(creado_por=current_user.email, incluir_env=False)
-    except Exception as exc:
-        current_app.logger.exception("Error al generar respaldo completo por %s", current_user.email)
-        flash(f"No se pudo generar el respaldo: {exc}", "danger")
-        return redirect(url_for("admin.backups"))
-
-    current_app.logger.info(
-        "Respaldo completo %s generado por %s (motor=%s, archivos=%d)",
-        resultado["nombre"],
-        current_user.email,
-        resultado["motor_bd"],
-        resultado["uploads_archivos"],
-    )
-
-    if descargar:
-        return send_file(
-            resultado["archivo"],
-            as_attachment=True,
-            download_name=resultado["nombre"],
-            mimetype="application/zip",
-        )
-
-    tamano_mb = resultado["tamano_bytes"] / (1024 * 1024)
-    flash(
-        f"Respaldo guardado correctamente: {resultado['nombre']} "
-        f"({tamano_mb:.2f} MB · {resultado['uploads_archivos']} archivo(s) adjunto(s)).",
-        "success",
-    )
-    return redirect(url_for("admin.backups"))
-
-
-@bp.route("/backups/<nombre>/descargar")
-@login_required
-@admin_required
-def backup_descargar(nombre):
-    ruta = _resolver_archivo_backup(nombre)
-    mimetype = "application/zip" if ruta.suffix == ".zip" else "application/gzip"
-    return send_file(ruta, as_attachment=True, download_name=ruta.name, mimetype=mimetype)
-
-
-@bp.route("/backups/<nombre>/eliminar", methods=["POST"])
-@login_required
-@admin_required
-def backup_eliminar(nombre):
-    form = SoloCsrfForm()
-    if not form.validate_on_submit():
-        flash("Solicitud inválida (CSRF).", "danger")
-        return redirect(url_for("admin.backups"))
-
-    ruta = _resolver_archivo_backup(nombre)
-    try:
-        ruta.unlink()
-    except OSError as exc:
-        current_app.logger.exception("No se pudo eliminar respaldo %s", ruta.name)
-        flash(f"No se pudo eliminar la copia: {exc}", "danger")
-    else:
-        current_app.logger.info("Respaldo %s eliminado por %s", ruta.name, current_user.email)
-        flash(f"Copia '{ruta.name}' eliminada.", "info")
-    return redirect(url_for("admin.backups"))

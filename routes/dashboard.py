@@ -205,16 +205,6 @@ MODULOS = [
         "esencial": False,
     },
     {
-        "clave": "backups",
-        "nombre": "Copias de Seguridad",
-        "descripcion": "Descarga y resguardo completo de BD y archivos",
-        "icono": "bi-cloud-arrow-down-fill",
-        "endpoint": "admin.backups",
-        "roles": ("admin",),
-        "en_barra": False,
-        "esencial": False,
-    },
-    {
         "clave": "razas",
         "nombre": "Razas",
         "descripcion": "Catálogo de razas por especie",
