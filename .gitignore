@@ -17,6 +17,7 @@ __pycache__/
 # Archivos generados por la aplicación
 static/uploads/*
 !static/uploads/.gitkeep
+backups/
 logs/
 *.log
 *.sock

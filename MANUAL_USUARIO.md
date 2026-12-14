@@ -246,11 +246,18 @@ Ubicado en el menú **Reportes**, ofrece análisis en tiempo real:
 
 ---
 
-## 11. Configuración General & Datos Clínicos
+## 11. Configuración General, Datos Clínicos & Copias de Seguridad
 
 En el panel de **Administración > Configuración**:
 - **Datos de la Empresa:** Nombre de la clínica, NIT, teléfono fijo, celular, WhatsApp comercial y dirección física.
 - **Perfil Médico Principal:** Nombre del director médico, tarjeta profesional (T.P.), diplomados/especialidades y carga de la firma digital escaneada para los recetarios y certificados.
+
+### 11.1 Copias de Seguridad (Backups)
+Disponible en **Administración > Copias de Seguridad** (`/admin/backups`) exclusivamente para usuarios `admin`:
+- **Generar y Descargar Backup (.zip):** Crea en segundos un paquete `.zip` con toda la base de datos (SQLite local o PostgreSQL en servidor) más las fotos de mascotas, fotos de Spa, exámenes clínicos y firmas digitales (`static/uploads/`).
+- **Guardar en Servidor:** Almacena la copia en la carpeta `backups/` con rotación automática de 30 días.
+- **Respaldo automático local (Windows):** Ejecuta `hacer_backup.bat` (o prográmalo en el Programador de Tareas con `--sin-pausa`).
+- **Respaldo automático en Servidor (VPS Linux):** `deploy/backup.sh` programado vía `cron` genera el `.zip` diario automáticamente.
 
 ---
 

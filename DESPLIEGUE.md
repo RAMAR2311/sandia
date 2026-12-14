@@ -69,7 +69,7 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d <dominio>
 ```
 
-## 8 · Respaldo automático
+## 8 · Respaldo automático y descarga en la nube
 
 ```bash
 chmod +x deploy/backup.sh
@@ -77,9 +77,37 @@ sudo crontab -u www-data -e
 # Agrega: 0 3 * * * /var/www/vetcare/deploy/backup.sh >> /var/www/vetcare/logs/backup.log 2>&1
 ```
 
+Esto genera diariamente un paquete completo `.zip` (`backups/sandia_backup_completo_AAAAMMDD_HHMMSS.zip`) con el dump de PostgreSQL, los archivos subidos (`static/uploads/`) y `.env`, manteniendo rotación automática de 30 días. También puedes generar y descargar backups desde la web en **Administración → Copias de Seguridad** (`/admin/backups`).
+
+### Subida automática a Google Drive / S3 desde el VPS (`rclone`)
+1. Instala y configura `rclone` en el VPS (`rclone config`, por ejemplo con un remoto llamado `gdrive`).
+2. Agrega en el `.env` del VPS:
+   ```env
+   RCLONE_DESTINO=gdrive:Backups-Sandia/clinica-1
+   ```
+3. Cada vez que corra `deploy/backup.sh`, subirá automáticamente el `.zip` nuevo a tu nube.
+
+### Extracción remota por el proveedor (sin instalar nada en el cliente)
+1. Genera un token seguro y agrégalo al `.env` del VPS:
+   ```bash
+   python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+   ```env
+   BACKUP_API_TOKEN=<tu_token_generado>
+   ```
+2. Desde el computador o servidor del proveedor, extrae los respaldos por HTTPS cuando quieras (o prográmalo):
+   ```bash
+   python deploy/descargar_backup_remoto.py --url https://<dominio> --token "<tu_token>" --destino backups_clientes/clinica1
+   ```
+   También puedes consultar el estado con `GET /servidor/backup/estado` enviando el header `Authorization: Bearer <tu_token>`.
+
 Restaurar un respaldo manualmente:
 
 ```bash
+# Paquete completo .zip (base de datos + archivos subidos):
+flask backup restaurar-completo backups/sandia_backup_completo_AAAAMMDD_HHMMSS.zip
+
+# O solo dump SQL clásico:
 flask backup restore backups/vetcare_backup_AAAAMMDD_HHMMSS.sql.gz
 ```
 

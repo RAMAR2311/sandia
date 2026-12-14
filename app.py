@@ -135,6 +135,7 @@ def create_app(config_override: dict | None = None) -> Flask:
         "VALOR_MENSUALIDAD_SERVIDOR": os.environ.get("VALOR_MENSUALIDAD_SERVIDOR", "100.000"),
         "PIN_CONFIRMACION_SERVIDOR": os.environ.get("PIN_CONFIRMACION_SERVIDOR", "9876"),
         "FECHA_INICIO_COBRO_SERVIDOR": os.environ.get("FECHA_INICIO_COBRO_SERVIDOR", "2026-10-01"),
+        "BACKUP_API_TOKEN": os.environ.get("BACKUP_API_TOKEN", "").strip(),
     }
     if config_override:
         configuracion.update(config_override)

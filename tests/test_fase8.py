@@ -73,3 +73,41 @@ def test_backup_cli_runner(app):
     assert res.exit_code == 0
     assert "dump" in res.output
     assert "restore" in res.output
+    assert "completo" in res.output
+    assert "restaurar-completo" in res.output
+
+
+def test_panel_backups_admin_y_permisos(client, admin, cajero):
+    iniciar_sesion(client, email="cajero@prueba.local")
+    res_denegado = client.get("/admin/backups")
+    assert res_denegado.status_code == 403
+
+    iniciar_sesion(client, email="admin@prueba.local")
+    res_ok = client.get("/admin/backups")
+    assert res_ok.status_code == 200
+    assert "Copias de Seguridad" in res_ok.get_data(as_text=True)
+
+
+def test_backup_remoto_proveedor_token(client, app):
+    prev_token = app.config.get("BACKUP_API_TOKEN", "")
+    try:
+        app.config["BACKUP_API_TOKEN"] = ""
+        res_sin_config = client.get("/servidor/backup/estado")
+        assert res_sin_config.status_code == 503
+
+        app.config["BACKUP_API_TOKEN"] = "token-secreto-proveedor-123"
+        res_sin_auth = client.get("/servidor/backup/estado")
+        assert res_sin_auth.status_code == 401
+
+        res_mal_auth = client.get(
+            "/servidor/backup/estado", headers={"Authorization": "Bearer incorrecto"}
+        )
+        assert res_mal_auth.status_code == 401
+
+        res_ok = client.get(
+            "/servidor/backup/estado", headers={"Authorization": "Bearer token-secreto-proveedor-123"}
+        )
+        assert res_ok.status_code == 200
+        assert res_ok.get_json()["ok"] is True
+    finally:
+        app.config["BACKUP_API_TOKEN"] = prev_token
